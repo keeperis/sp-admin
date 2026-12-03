@@ -216,9 +216,6 @@ export function GroupAttendanceTable({
   const fullyAllocated = Boolean(
     data?.seats && (data.seats.availableCount === 0 || reservedSeats >= data.seats.capacity),
   );
-  const onlyRenewals = Boolean(
-    fullyAllocated && !data?.memberships?.some((member) => member.endsOn && member.endsOn > today),
-  );
   const openParticipant = (row: RegisterRow) => {
     const subscriptions = selectableParticipantSubscriptions(row.subscriptions);
     if (subscriptions.length === 1) void onViewParticipant(subscriptions[0].id);
@@ -247,13 +244,13 @@ export function GroupAttendanceTable({
               leftSection={<IconPlus size={14} />}
               disabled={!canAdd}
               onClick={onAddParticipant}
-              aria-label={`${onlyRenewals ? 'Pratęsti abonementą' : 'Pridėti dalyvį'}: ${group.name}`}
+              aria-label={`Pridėti dalyvį: ${group.name}`}
             >
-              {onlyRenewals ? 'Pratęsti abonementą' : 'Pridėti dalyvį'}
+              Pridėti dalyvį
             </Button>
           </Group>
         </Group>
-        {fullyAllocated && (
+        {fullyAllocated && canAdd && (
           <Group
             role="note"
             aria-label="Informacija apie grupės vietas"
@@ -264,9 +261,8 @@ export function GroupAttendanceTable({
           >
             <IconInfoCircle size={16} aria-hidden="true" />
             <Text size="xs" lh={1.45} c="inherit">
-              Grupė pilna. Vieta saugoma iki nurodytos lankymo pabaigos. Esamo dalyvio abonemento
-              pratęsimas iš jo tuščio langelio antros vietos neužima, net jei el. paštas
-              nenurodytas.
+              Grupė pilna. Galite pridėti dalyvį rankiniu būdu, net jei viršysite grupės vietų
+              skaičių. Norėdami pratęsti abonementą, pasirinkite tuščią langelį dalyvio eilutėje.
             </Text>
           </Group>
         )}
