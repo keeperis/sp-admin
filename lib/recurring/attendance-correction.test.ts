@@ -24,6 +24,14 @@ test('scheduled cells offer removal, attended and missed cells offer restoring p
     null,
   );
   assert.equal(attendanceCorrectionAction(reservation, 'cancelled'), 'remove');
+  assert.equal(
+    attendanceCorrectionAction({
+      ...reservation,
+      status: 'attended',
+      extraVisitDates: ['2026-09-26'],
+    }),
+    null,
+  );
 });
 test('correction notifications distinguish unchanged balance, refunded visit and retracted makeup', () => {
   assert.match(attendanceCorrectionMessage({ action: 'remove' }), /likutis nepakeistas/);
@@ -39,4 +47,17 @@ test('correction notifications distinguish unchanged balance, refunded visit and
   assert.match(uncharged, /vėl suplanuotas/);
   assert.match(uncharged, /2026-10-07/);
   assert.doesNotMatch(uncharged, /grąžintas į abonemento likutį/);
+});
+
+test('extra visit feedback identifies the actual visit date and the displaced or restored booking', () => {
+  const dates = { visitDate: '2026-09-26', displacedDate: '2026-10-07' };
+  const added = attendanceCorrectionMessage({ action: 'add_extra', ...dates });
+  assert.match(added, /2026-09-26 apsilankymas įskaitytas/);
+  assert.match(added, /Atlaisvinta paskutinė rezervacija \(2026-10-07\)/);
+  const undo = { action: 'remove_extra', ...dates };
+  assert.match(
+    attendanceCorrectionMessage({ ...undo, restoredDate: dates.displacedDate }),
+    /Atkurta rezervacija/,
+  );
+  assert.match(attendanceCorrectionMessage(undo), /2026-10-07 atkurti nepavyko/);
 });

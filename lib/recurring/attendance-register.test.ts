@@ -252,6 +252,31 @@ test('empty validity dates never become reservations or automatic attendance', (
   assert.equal(rows[0].cells.has('2026-09-12'), false);
   assert.equal(rows[0].cells.get('2026-09-19')?.[0].status, 'scheduled');
 });
+test('only members whose release date has arrived sort below active participants and guests', () => {
+  const register = data({
+    subscriptions: [
+      member('s1', { customerName: 'Austėja' }),
+      member('s2', { customerName: 'Zita' }),
+      member('visitor', { customerName: 'Dalia', defaultGroupId: 'other' }),
+    ],
+    memberships: [
+      { key: 'a', subscriptionIds: ['s1'], startsOn: '2026-09-01', endsOn: '2026-12-03' },
+      { key: 'z', subscriptionIds: ['s2'], startsOn: '2026-09-01', endsOn: '2026-12-04' },
+    ],
+  });
+  assert.deepEqual(
+    registerRows(register, '2026-12-02').map((row) => row.name),
+    ['Austėja', 'Zita', 'Dalia'],
+  );
+  assert.deepEqual(
+    registerRows(register, '2026-12-03').map((row) => [row.name, row.released]),
+    [
+      ['Zita', false],
+      ['Dalia', false],
+      ['Austėja', true],
+    ],
+  );
+});
 test('renewals share one participant row without overwriting overlapping reservations', () => {
   const rows = registerRows(
     data({

@@ -9,11 +9,18 @@ export type AttendanceCorrection = {
   expectedUpdatedAt: string;
 };
 
+export type ExtraVisitTarget = Omit<AttendanceCorrection, 'action' | 'expectedStatus'> & {
+  expectedStatus: 'attended';
+};
+
+export type ExtraVisitChange = ExtraVisitTarget &
+  ({ action: 'add_extra'; visitDate: string } | { action: 'remove_extra' });
+
 export function attendanceCorrectionAction(
   reservation?: RegisterReservation,
   occurrenceStatus?: string,
 ) {
-  if (!reservation?.updatedAt) return null;
+  if (!reservation?.updatedAt || reservation.extraVisitDates?.length) return null;
   if (reservation.status === 'scheduled') return 'remove' as const;
   if (occurrenceStatus !== 'cancelled' && ['attended', 'no_show'].includes(reservation.status))
     return 'restore' as const;
@@ -24,7 +31,28 @@ export function attendanceCorrectionMessage(result: {
   action: string;
   creditedSessions?: number;
   removedDates?: string[];
+  visitDate?: string;
+  displacedDate?: string | null;
+  restoredDate?: string | null;
 }) {
+  if (result.action === 'add_extra') {
+    return [
+      `${result.visitDate} apsilankymas įskaitytas į abonementą.`,
+      result.displacedDate && `Atlaisvinta paskutinė rezervacija (${result.displacedDate}).`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+  if (result.action === 'remove_extra') {
+    return [
+      `${result.visitDate} žyma atšaukta. Vienas apsilankymas grąžintas į abonemento likutį.`,
+      result.restoredDate
+        ? `Atkurta rezervacija (${result.restoredDate}).`
+        : result.displacedDate && `Rezervacijos ${result.displacedDate} atkurti nepavyko.`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
   if (result.action === 'remove')
     return 'Apsilankymas pašalintas, vieta atlaisvinta. Abonemento likutis nepakeistas.';
   return [

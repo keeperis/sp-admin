@@ -1,4 +1,4 @@
-import type { ParticipantSubscription } from './participants';
+import { type ParticipantSubscription, vilniusDate } from './participants';
 
 export type RegisterGroup = {
   id: string;
@@ -29,6 +29,8 @@ export type RegisterReservation = {
   status: string;
   reservationType: string;
   coverage?: 'subscription' | 'uncovered';
+  countsTowardsUsage?: boolean;
+  extraVisitDates?: string[];
   updatedAt?: string;
   makeup?: (MakeupSession & { status: string }) | null;
   makeupFor?: MakeupSession | null;
@@ -290,7 +292,7 @@ export function registerMonths(columns: RegisterColumn[]) {
   return months;
 }
 
-export function registerRows(data: AttendanceRegister) {
+export function registerRows(data: AttendanceRegister, today = vilniusDate()) {
   const rows = new Map<string, RegisterRow>();
   const rowBySubscription = new Map<string, RegisterRow>();
   const normalize = (value: string) =>
@@ -342,7 +344,21 @@ export function registerRows(data: AttendanceRegister) {
     cell.push(reservation);
     row.cells.set(occurrence.date, cell);
   }
-  return [...rows.values()].sort(
-    (a, b) => Number(a.guest) - Number(b.guest) || a.name.localeCompare(b.name, 'lt'),
-  );
+  return [...rows.values()]
+    .map((row) => {
+      const ids = new Set(row.subscriptions.map((item) => item.id));
+      const memberships = (data.memberships || []).filter((member) =>
+        member.subscriptionIds.some((id) => ids.has(id)),
+      );
+      const released =
+        memberships.length > 0 &&
+        memberships.every((member) => member.endsOn && member.endsOn <= today);
+      return { ...row, memberships, released };
+    })
+    .sort(
+      (a, b) =>
+        Number(a.released) - Number(b.released) ||
+        Number(a.guest) - Number(b.guest) ||
+        a.name.localeCompare(b.name, 'lt'),
+    );
 }

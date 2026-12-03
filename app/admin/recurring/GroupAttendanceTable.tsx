@@ -11,6 +11,7 @@ import {
   Paper,
   Stack,
   Text,
+  TextInput,
   Title,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
@@ -20,6 +21,8 @@ import useSWR, { useSWRConfig } from 'swr';
 import {
   type AttendanceCorrection,
   attendanceCorrectionMessage,
+  type ExtraVisitChange,
+  type ExtraVisitTarget,
 } from '@/lib/recurring/attendance-correction';
 import {
   type AttendanceRegister,
@@ -36,6 +39,7 @@ import {
 import { automaticMakeupNotification } from '@/lib/recurring/automatic-makeup';
 import {
   type ParticipantEnrollment,
+  type ParticipantSubscription,
   participantStatusLabels,
   selectableParticipantSubscriptions,
   vilniusDate,
@@ -82,7 +86,24 @@ export function GroupAttendanceTable({
     change: AttendanceCorrection;
     name: string;
   } | null>(null);
-  const recordAttendance = async (change: AttendanceChange | AttendanceCorrection) => {
+  const [pendingExtra, setPendingExtra] = useState<{
+    target: ExtraVisitTarget;
+    name: string;
+    period: ParticipantSubscription;
+  } | null>(null);
+  const [visitDate, setVisitDate] = useState('');
+  const openExtraVisit = (
+    target: ExtraVisitTarget,
+    name: string,
+    period: ParticipantSubscription,
+  ) => {
+    setVisitDate('');
+    setSaveError(null);
+    setPendingExtra({ target, name, period });
+  };
+  const recordAttendance = async (
+    change: AttendanceChange | AttendanceCorrection | ExtraVisitChange,
+  ) => {
     if (saveLock.current) return;
     saveLock.current = true;
     setSaving(true);
@@ -99,9 +120,14 @@ export function GroupAttendanceTable({
       );
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Nepavyko išsaugoti lankymo.');
+      const missingSeat =
+        result.action === 'remove_extra' && result.displacedDate && !result.restoredDate;
       notifications.show({
-        color: 'green',
-        title: 'action' in change ? 'Apsilankymas pataisytas' : 'Lankymas išsaugotas',
+        color: missingSeat ? 'yellow' : 'green',
+        title:
+          'action' in change && change.action !== 'add_extra'
+            ? 'Apsilankymas pataisytas'
+            : 'Lankymas išsaugotas',
         message:
           'action' in change
             ? attendanceCorrectionMessage(result)
@@ -111,7 +137,10 @@ export function GroupAttendanceTable({
                 ? 'Dalyvis atvyko.'
                 : 'Dalyvis neatvyko.',
       });
-      if ('action' in change) setPendingRemoval(null);
+      if ('action' in change) {
+        setPendingRemoval(null);
+        setPendingExtra(null);
+      }
       const makeupNotice = automaticMakeupNotification(result.automaticMakeup);
       if (makeupNotice) {
         notifications.show(makeupNotice);
@@ -178,8 +207,8 @@ export function GroupAttendanceTable({
   };
   const columns = data ? registerColumns(data.group, data.occurrences) : [];
   const months = registerMonths(columns);
-  const rows = data ? registerRows(data) : [];
   const today = vilniusDate();
+  const rows = data ? registerRows(data, today) : [];
   const reservedSeats = Math.max(
     data?.seats?.reservedCount || 0,
     reservedMembershipCount(data?.memberships || [], today, group.effectiveUntil),
@@ -315,7 +344,7 @@ export function GroupAttendanceTable({
                     const canViewParticipant =
                       selectableParticipantSubscriptions(row.subscriptions).length > 0;
                     return (
-                      <tr key={row.key}>
+                      <tr key={row.key} data-released={row.released}>
                         <th scope="row" className={styles.participant}>
                           {canViewParticipant ? (
                             <Anchor
@@ -336,21 +365,15 @@ export function GroupAttendanceTable({
                                 'Pagrindinė grupė nenurodyta'}
                             </Text>
                           )}
-                          {data.memberships
-                            ?.filter((member) =>
-                              member.subscriptionIds.some((id) =>
-                                row.subscriptions.some((item) => item.id === id),
-                              ),
-                            )
-                            .map((membership) => (
-                              <GroupMembershipEditor
-                                key={membership.key}
-                                membership={membership}
-                                name={row.name}
-                                groupId={group.id}
-                                site={site}
-                              />
-                            ))}
+                          {row.memberships.map((membership) => (
+                            <GroupMembershipEditor
+                              key={membership.key}
+                              membership={membership}
+                              name={row.name}
+                              groupId={group.id}
+                              site={site}
+                            />
+                          ))}
                         </th>
                         {columns.map((column, columnIndex) => {
                           const reservations = row.cells.get(column.date) || [];
@@ -382,6 +405,7 @@ export function GroupAttendanceTable({
                                     reservation={reservation}
                                     busy={saving}
                                     onRecord={recordAttendance}
+                                    onAddExtra={openExtraVisit}
                                     onCorrect={correctAttendance}
                                     onMarkPaid={markPaid}
                                     onViewParticipant={onViewParticipant}
@@ -480,6 +504,56 @@ export function GroupAttendanceTable({
           </>
         )}
       </Stack>
+      <Modal
+        opened={Boolean(pendingExtra)}
+        onClose={() => !saving && setPendingExtra(null)}
+        title="Papildomas apsilankymas"
+        closeOnClickOutside={!saving}
+        closeOnEscape={!saving}
+        withCloseButton={!saving}
+      >
+        {pendingExtra && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void recordAttendance({ ...pendingExtra.target, action: 'add_extra', visitDate });
+            }}
+          >
+            <Stack>
+              <Text>
+                {pendingExtra.name} · {pendingExtra.target.date}
+              </Text>
+              <TextInput
+                label="Apsilankymo data"
+                description="Pasirinkite dieną, kurią dalyvis lankė kitą užsiėmimą."
+                type="date"
+                required
+                data-autofocus
+                min={pendingExtra.period.validFrom}
+                max={
+                  pendingExtra.period.validUntil < today ? pendingExtra.period.validUntil : today
+                }
+                value={visitDate}
+                onChange={(event) => setVisitDate(event.currentTarget.value)}
+                disabled={saving}
+              />
+              <Text size="sm" c="dimmed">
+                Abonemento likutis sumažės vienu apsilankymu. Jei liko suplanuotų užsiėmimų,
+                paskutinė rezervacija bus atlaisvinta.
+              </Text>
+              {saveError && <Alert color="red">{saveError}</Alert>}
+              <Group justify="flex-end">
+                <Button variant="default" disabled={saving} onClick={() => setPendingExtra(null)}>
+                  Atšaukti
+                </Button>
+                <Button type="submit" disabled={!visitDate} loading={saving}>
+                  Išsaugoti
+                </Button>
+              </Group>
+            </Stack>
+          </form>
+        )}
+      </Modal>
       <Modal
         opened={Boolean(pendingRemoval)}
         onClose={() => !saving && setPendingRemoval(null)}

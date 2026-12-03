@@ -63,6 +63,18 @@
   background: var(--register-header);
 }
 
+.table tr[data-released="true"] {
+  --register-surface: var(--mantine-color-gray-2);
+}
+
+:global([data-mantine-color-scheme="dark"]) .table tr[data-released="true"] {
+  --register-surface: var(--mantine-color-dark-5);
+}
+
+.table tr[data-released="true"] .mark {
+  background: transparent;
+}
+
 .monthRow th {
   top: 0;
   height: 34px;
@@ -181,6 +193,19 @@
 .mark small {
   font-size: 11px;
   margin-left: 2px;
+}
+
+.mark[data-multiple="true"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px 1px;
+}
+
+.mark[data-multiple="true"] .attendanceCheck {
+  flex-shrink: 0;
 }
 
 .attendanceCheck {
