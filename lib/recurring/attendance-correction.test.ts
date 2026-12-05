@@ -61,3 +61,14 @@ test('extra visit feedback identifies the actual visit date and the displaced or
   );
   assert.match(attendanceCorrectionMessage(undo), /2026-10-07 atkurti nepavyko/);
 });
+
+test('correcting the primary visit date reports the new date or return to ordinary attendance', () => {
+  assert.match(
+    attendanceCorrectionMessage({ action: 'set_actual_date', actualVisitDate: '2026-09-27' }),
+    /Atvykimo data pakeista į 2026-09-27/,
+  );
+  assert.equal(
+    attendanceCorrectionMessage({ action: 'set_actual_date', actualVisitDate: null }),
+    'Atkurta įprasta atvykimo žyma.',
+  );
+});

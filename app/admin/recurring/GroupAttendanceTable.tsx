@@ -19,10 +19,10 @@ import { IconInfoCircle, IconPlus } from '@tabler/icons-react';
 import { useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import {
+  type ActualVisitDateChange,
   type AttendanceCorrection,
   attendanceCorrectionMessage,
   type ExtraVisitChange,
-  type ExtraVisitTarget,
 } from '@/lib/recurring/attendance-correction';
 import {
   type AttendanceRegister,
@@ -39,14 +39,13 @@ import {
 import { automaticMakeupNotification } from '@/lib/recurring/automatic-makeup';
 import {
   type ParticipantEnrollment,
-  type ParticipantSubscription,
   participantStatusLabels,
   selectableParticipantSubscriptions,
   vilniusDate,
 } from '@/lib/recurring/participants';
 import { revalidateRecurringData } from '@/lib/recurring/revalidate';
 import type { SiteKey } from '@/lib/site';
-import { AttendanceCell, type AttendanceChange } from './AttendanceCell';
+import { AttendanceCell, type AttendanceChange, type VisitDateRequest } from './AttendanceCell';
 import styles from './GroupAttendanceTable.module.css';
 import { GroupMembershipEditor } from './GroupMembershipEditor';
 
@@ -86,23 +85,15 @@ export function GroupAttendanceTable({
     change: AttendanceCorrection;
     name: string;
   } | null>(null);
-  const [pendingExtra, setPendingExtra] = useState<{
-    target: ExtraVisitTarget;
-    name: string;
-    period: ParticipantSubscription;
-  } | null>(null);
+  const [pendingVisitDate, setPendingVisitDate] = useState<VisitDateRequest | null>(null);
   const [visitDate, setVisitDate] = useState('');
-  const openExtraVisit = (
-    target: ExtraVisitTarget,
-    name: string,
-    period: ParticipantSubscription,
-  ) => {
-    setVisitDate('');
+  const requestVisitDate = (request: VisitDateRequest) => {
+    setVisitDate(request.initialDate || '');
     setSaveError(null);
-    setPendingExtra({ target, name, period });
+    setPendingVisitDate(request);
   };
   const recordAttendance = async (
-    change: AttendanceChange | AttendanceCorrection | ExtraVisitChange,
+    change: AttendanceChange | AttendanceCorrection | ExtraVisitChange | ActualVisitDateChange,
   ) => {
     if (saveLock.current) return;
     saveLock.current = true;
@@ -137,10 +128,8 @@ export function GroupAttendanceTable({
                 ? 'Dalyvis atvyko.'
                 : 'Dalyvis neatvyko.',
       });
-      if ('action' in change) {
-        setPendingRemoval(null);
-        setPendingExtra(null);
-      }
+      setPendingVisitDate(null);
+      if ('action' in change) setPendingRemoval(null);
       const makeupNotice = automaticMakeupNotification(result.automaticMakeup);
       if (makeupNotice) {
         notifications.show(makeupNotice);
@@ -401,7 +390,7 @@ export function GroupAttendanceTable({
                                     reservation={reservation}
                                     busy={saving}
                                     onRecord={recordAttendance}
-                                    onAddExtra={openExtraVisit}
+                                    onRequestDate={requestVisitDate}
                                     onCorrect={correctAttendance}
                                     onMarkPaid={markPaid}
                                     onViewParticipant={onViewParticipant}
@@ -413,6 +402,7 @@ export function GroupAttendanceTable({
                                   column={column}
                                   busy={saving}
                                   onRecord={recordAttendance}
+                                  onRequestDate={requestVisitDate}
                                   onCorrect={correctAttendance}
                                   onViewParticipant={onViewParticipant}
                                   onEnroll={canAdd ? onEnroll : undefined}
@@ -501,45 +491,53 @@ export function GroupAttendanceTable({
         )}
       </Stack>
       <Modal
-        opened={Boolean(pendingExtra)}
-        onClose={() => !saving && setPendingExtra(null)}
-        title="Papildomas apsilankymas"
+        opened={Boolean(pendingVisitDate)}
+        onClose={() => !saving && setPendingVisitDate(null)}
+        title={pendingVisitDate?.kind === 'extra' ? 'Papildomas apsilankymas' : 'Atvyko kitu laiku'}
         closeOnClickOutside={!saving}
         closeOnEscape={!saving}
         withCloseButton={!saving}
       >
-        {pendingExtra && (
+        {pendingVisitDate && (
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              void recordAttendance({ ...pendingExtra.target, action: 'add_extra', visitDate });
+              if (visitDate) void pendingVisitDate.onSave(visitDate);
             }}
           >
             <Stack>
               <Text>
-                {pendingExtra.name} · {pendingExtra.target.date}
+                {pendingVisitDate.name} · {pendingVisitDate.cellDate}
               </Text>
               <TextInput
                 label="Apsilankymo data"
-                description="Pasirinkite dieną, kurią dalyvis lankė kitą užsiėmimą."
+                description="Pasirinkite dieną, kurią dalyvis atvyko."
                 type="date"
                 required
                 data-autofocus
-                min={pendingExtra.period.validFrom}
+                min={pendingVisitDate.period?.validFrom}
                 max={
-                  pendingExtra.period.validUntil < today ? pendingExtra.period.validUntil : today
+                  pendingVisitDate.period && pendingVisitDate.period.validUntil < today
+                    ? pendingVisitDate.period.validUntil
+                    : today
                 }
                 value={visitDate}
                 onChange={(event) => setVisitDate(event.currentTarget.value)}
                 disabled={saving}
               />
-              <Text size="sm" c="dimmed">
-                Abonemento likutis sumažės vienu apsilankymu. Jei liko suplanuotų užsiėmimų,
-                paskutinė rezervacija bus atlaisvinta.
-              </Text>
+              {pendingVisitDate.kind === 'extra' && (
+                <Text size="sm" c="dimmed">
+                  Abonemento likutis sumažės vienu apsilankymu. Jei liko suplanuotų užsiėmimų,
+                  paskutinė rezervacija bus atlaisvinta.
+                </Text>
+              )}
               {saveError && <Alert color="red">{saveError}</Alert>}
               <Group justify="flex-end">
-                <Button variant="default" disabled={saving} onClick={() => setPendingExtra(null)}>
+                <Button
+                  variant="default"
+                  disabled={saving}
+                  onClick={() => setPendingVisitDate(null)}
+                >
                   Atšaukti
                 </Button>
                 <Button type="submit" disabled={!visitDate} loading={saving}>

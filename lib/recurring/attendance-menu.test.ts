@@ -21,6 +21,7 @@ test('attendance menu contains actions and separators only, without informationa
     'Apmokėjo už apsilankymą',
     'Apmokėjo už visą periodą',
     'Atvyko',
+    'Atvyko kitu laiku',
     'Neatvyko',
     'Atšaukti dalyvavimo žymą',
     'Atšaukti neatvykimo žymą',
@@ -30,6 +31,16 @@ test('attendance menu contains actions and separators only, without informationa
     assert.ok(dropdown.includes(action), `Missing action: ${action}`);
 });
 
+test('recording at a different time sits directly between attended and missed', () => {
+  const attendanceItems = [
+    ...(dropdown || '').matchAll(/>\s*(Atvyko|Atvyko kitu laiku|Neatvyko)\s*<\/Menu.Item>/g),
+  ];
+  assert.deepEqual(
+    attendanceItems.map((match) => match[1]),
+    ['Atvyko', 'Atvyko kitu laiku', 'Neatvyko'],
+  );
+});
+
 test('cell retains contextual information in its accessible label and tooltip', () => {
   assert.match(source, /title=\{label\}/);
   assert.match(source, /aria-label=\{label\}/);
@@ -37,6 +48,7 @@ test('cell retains contextual information in its accessible label and tooltip', 
   assert.ok(label);
   for (const detail of [
     'row.name',
+    'actualVisitDate',
     'column.date',
     'column.time',
     'paymentLabel',

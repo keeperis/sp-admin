@@ -9,11 +9,16 @@ export type AttendanceCorrection = {
   expectedUpdatedAt: string;
 };
 
-export type ExtraVisitTarget = Omit<AttendanceCorrection, 'action' | 'expectedStatus'> & {
+export type AttendedVisitTarget = Omit<AttendanceCorrection, 'action' | 'expectedStatus'> & {
   expectedStatus: 'attended';
 };
 
-export type ExtraVisitChange = ExtraVisitTarget &
+export type ActualVisitDateChange = AttendedVisitTarget & {
+  action: 'set_actual_date';
+  actualVisitDate: string | null;
+};
+
+export type ExtraVisitChange = AttendedVisitTarget &
   ({ action: 'add_extra'; visitDate: string } | { action: 'remove_extra' });
 
 export function attendanceCorrectionAction(
@@ -29,12 +34,18 @@ export function attendanceCorrectionAction(
 
 export function attendanceCorrectionMessage(result: {
   action: string;
+  actualVisitDate?: string | null;
   creditedSessions?: number;
   removedDates?: string[];
   visitDate?: string;
   displacedDate?: string | null;
   restoredDate?: string | null;
 }) {
+  if (result.action === 'set_actual_date') {
+    return result.actualVisitDate
+      ? `Atvykimo data pakeista į ${result.actualVisitDate}.`
+      : 'Atkurta įprasta atvykimo žyma.';
+  }
   if (result.action === 'add_extra') {
     return [
       `${result.visitDate} apsilankymas įskaitytas į abonementą.`,

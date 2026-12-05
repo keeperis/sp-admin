@@ -405,6 +405,10 @@ test('fulfilled cancellation stays A for history but becomes green', () => {
     'Atlankyta: 2026-09-16 18:00 · Trečiadienio grupė',
   );
   assert.equal(
+    makeupProgressLabel({ ...replacement, actualVisitDate: '2026-09-17' }),
+    'Atlankyta: 2026-09-17 · Suplanuota: 2026-09-16 18:00 · Trečiadienio grupė',
+  );
+  assert.equal(
     makeupProgressLabel({ ...replacement, startISO: '2026-09-16T18:00' }),
     'Atlankyta: 2026-09-16 18:00 · Trečiadienio grupė',
   );

@@ -3,6 +3,7 @@
 import { Menu, Tooltip } from '@mantine/core';
 import {
   IconArrowBackUp,
+  IconCalendar,
   IconCalendarPlus,
   IconCash,
   IconCheck,
@@ -12,10 +13,11 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import {
+  type ActualVisitDateChange,
   type AttendanceCorrection,
+  type AttendedVisitTarget,
   attendanceCorrectionAction,
   type ExtraVisitChange,
-  type ExtraVisitTarget,
 } from '@/lib/recurring/attendance-correction';
 import {
   makeupProgressLabel,
@@ -33,8 +35,17 @@ import styles from './GroupAttendanceTable.module.css';
 export type AttendanceChange = {
   subscriptionId: string;
   reservationId?: string;
+  expectedUpdatedAt?: string;
   date: string;
-  result: 'attended' | 'no_show';
+} & ({ result: 'attended'; actualVisitDate?: string } | { result: 'no_show' });
+
+export type VisitDateRequest = {
+  kind: 'attended' | 'extra';
+  name: string;
+  cellDate: string;
+  initialDate?: string;
+  period?: ParticipantSubscription;
+  onSave: (date: string) => Promise<void>;
 };
 
 export function AttendanceCell({
@@ -43,7 +54,7 @@ export function AttendanceCell({
   reservation,
   busy,
   onRecord,
-  onAddExtra,
+  onRequestDate,
   onViewParticipant,
   onEnroll,
   onCorrect,
@@ -53,8 +64,8 @@ export function AttendanceCell({
   column: RegisterColumn;
   reservation?: RegisterReservation;
   busy: boolean;
-  onRecord: (change: AttendanceChange | ExtraVisitChange) => Promise<void>;
-  onAddExtra?: (target: ExtraVisitTarget, name: string, period: ParticipantSubscription) => void;
+  onRecord: (change: AttendanceChange | ExtraVisitChange | ActualVisitDateChange) => Promise<void>;
+  onRequestDate: (request: VisitDateRequest) => void;
   onViewParticipant: (id: string) => Promise<void>;
   onEnroll?: (enrollment: ParticipantEnrollment) => void;
   onCorrect: (change: AttendanceCorrection, name: string) => void;
@@ -69,12 +80,10 @@ export function AttendanceCell({
   const source = moved ? reservation.makeupFor : null;
   const uncovered = reservation?.coverage === 'uncovered';
   const extraDates = reservation?.extraVisitDates || [];
-  const extraTarget: ExtraVisitTarget | null =
+  const attendedTarget: AttendedVisitTarget | null =
     reservation?.status === 'attended' &&
     reservation.updatedAt &&
-    reservation.countsTowardsUsage !== false &&
-    column.occurrence?.status !== 'cancelled' &&
-    !uncovered
+    column.occurrence?.status !== 'cancelled'
       ? {
           subscriptionId: reservation.subscriptionId,
           reservationId: reservation.id,
@@ -83,6 +92,9 @@ export function AttendanceCell({
           expectedUpdatedAt: reservation.updatedAt,
         }
       : null;
+  const extraTarget =
+    !uncovered && reservation?.countsTowardsUsage !== false ? attendedTarget : null;
+  const actualVisitDate = reservation?.status === 'attended' ? reservation.actualVisitDate : null;
   const cell = row.cells.get(column.date) || [];
   const attended = cell.filter((item) => item.status === 'attended');
   const extrasInCell = attended.reduce(
@@ -114,15 +126,29 @@ export function AttendanceCell({
   const periodLabel = subscription
     ? `${subscription.totalSessions === 1 ? 'Vienas apsilankymas' : 'Abonemento periodas'}: ${subscription.validFrom} – ${subscription.validUntil}`
     : '';
-  const label = `${row.name} · ${column.date} ${column.time} · ${replacement ? 'Atšaukta laiku' : mark?.label || 'Rezervacijos nėra'}${extraDates.length ? ` · Papildomi apsilankymai: ${extraDates.join(', ')}` : ''}${moved ? ' · Perkeltas užsiėmimas' : ''}${replacement ? ` · ${makeupProgressLabel(replacement)}` : ''}${source ? ` · ${makeupSourceLabel(source)}` : ''}${uncovered ? ' · Be abonemento' : ''}${paymentLabel ? ` · ${paymentLabel} · ${periodLabel}` : ''}`;
-  const record = (result: AttendanceChange['result']) => {
-    if (subscription)
-      void onRecord({
-        subscriptionId: subscription.id,
-        date: column.date,
-        result,
-        ...(reservation ? { reservationId: reservation.id } : {}),
-      });
+  const label = `${row.name} · ${column.date} ${column.time} · ${replacement ? 'Atšaukta laiku' : mark?.label || 'Rezervacijos nėra'}${actualVisitDate ? ` · Atvyko kitu laiku: ${actualVisitDate}` : ''}${extraDates.length ? ` · Papildomi apsilankymai: ${extraDates.join(', ')}` : ''}${moved ? ' · Perkeltas užsiėmimas' : ''}${replacement ? ` · ${makeupProgressLabel(replacement)}` : ''}${source ? ` · ${makeupSourceLabel(source)}` : ''}${uncovered ? ' · Be abonemento' : ''}${paymentLabel ? ` · ${paymentLabel} · ${periodLabel}` : ''}`;
+  const record = async (result: AttendanceChange['result'], date?: string) => {
+    if (!subscription) return;
+    await onRecord({
+      subscriptionId: subscription.id,
+      date: column.date,
+      ...(reservation
+        ? { reservationId: reservation.id, expectedUpdatedAt: reservation.updatedAt }
+        : {}),
+      ...(result === 'attended' ? { result, actualVisitDate: date } : { result }),
+    });
+  };
+  const openActualDate = () => {
+    onRequestDate({
+      kind: 'attended',
+      name: row.name,
+      cellDate: column.date,
+      initialDate: actualVisitDate || undefined,
+      onSave: (date) =>
+        attendedTarget
+          ? onRecord({ ...attendedTarget, action: 'set_actual_date', actualVisitDate: date })
+          : record('attended', date),
+    });
   };
   return (
     <Menu withinPortal position="bottom" withArrow width={250}>
@@ -138,9 +164,15 @@ export function AttendanceCell({
           disabled={busy || !subscription || (!reservation && !canRecord)}
         >
           {reservation?.status === 'attended' ? (
-            <span className={styles.attendanceCheck} aria-hidden="true">
-              {mark?.symbol}
-            </span>
+            <Tooltip label={actualVisitDate} disabled={!actualVisitDate} withArrow withinPortal>
+              <span
+                className={styles.attendanceCheck}
+                title={actualVisitDate ? '' : undefined}
+                aria-hidden="true"
+              >
+                {mark?.symbol}
+              </span>
+            </Tooltip>
           ) : (
             mark?.symbol
           )}
@@ -200,23 +232,47 @@ export function AttendanceCell({
         {canRecord && (
           <>
             {(extrasInCell === 0 || visitCount < 3) && (
-              <Menu.Item
-                color="green"
-                leftSection={<IconCheck size={16} />}
-                onClick={() => record('attended')}
-              >
-                Atvyko
-              </Menu.Item>
+              <>
+                <Menu.Item
+                  color="green"
+                  leftSection={<IconCheck size={16} />}
+                  onClick={() => void record('attended')}
+                >
+                  Atvyko
+                </Menu.Item>
+                <Menu.Item
+                  color="green"
+                  leftSection={<IconCalendar size={16} />}
+                  onClick={openActualDate}
+                >
+                  Atvyko kitu laiku
+                </Menu.Item>
+              </>
             )}
             <Menu.Item
               color="red"
               leftSection={<IconX size={16} />}
-              onClick={() => record('no_show')}
+              onClick={() => void record('no_show')}
             >
               Neatvyko
             </Menu.Item>
             <Menu.Divider />
           </>
+        )}
+        {attendedTarget && (
+          <Menu.Item leftSection={<IconCalendar size={16} />} onClick={openActualDate}>
+            {actualVisitDate ? `Keisti apsilankymo datą (${actualVisitDate})` : 'Atvyko kitu laiku'}
+          </Menu.Item>
+        )}
+        {attendedTarget && actualVisitDate && (
+          <Menu.Item
+            leftSection={<IconArrowBackUp size={16} />}
+            onClick={() =>
+              void onRecord({ ...attendedTarget, action: 'set_actual_date', actualVisitDate: null })
+            }
+          >
+            Grąžinti įprastą atvykimo žymą
+          </Menu.Item>
         )}
         {correctionAction === 'restore' && (
           <>
@@ -230,13 +286,21 @@ export function AttendanceCell({
         )}
         {extraTarget &&
           subscription &&
-          onAddExtra &&
           occupiedVisits < 3 &&
           subscription.remainingSessions > 0 && (
             <Menu.Item
               color="green"
               leftSection={<IconCalendarPlus size={16} />}
-              onClick={() => onAddExtra(extraTarget, row.name, subscription)}
+              onClick={() =>
+                onRequestDate({
+                  kind: 'extra',
+                  name: row.name,
+                  cellDate: column.date,
+                  period: subscription,
+                  onSave: (visitDate) =>
+                    onRecord({ ...extraTarget, action: 'add_extra', visitDate }),
+                })
+              }
             >
               Pridėti papildomą apsilankymą
             </Menu.Item>

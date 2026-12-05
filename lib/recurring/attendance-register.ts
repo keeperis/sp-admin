@@ -30,9 +30,10 @@ export type RegisterReservation = {
   reservationType: string;
   coverage?: 'subscription' | 'uncovered';
   countsTowardsUsage?: boolean;
+  actualVisitDate?: string | null;
   extraVisitDates?: string[];
   updatedAt?: string;
-  makeup?: (MakeupSession & { status: string }) | null;
+  makeup?: (MakeupSession & { status: string; actualVisitDate?: string | null }) | null;
   makeupFor?: MakeupSession | null;
 };
 export type AttendanceRegister = {
@@ -229,6 +230,9 @@ export function makeupSourceLabel(source: NonNullable<RegisterReservation['makeu
 }
 
 export function makeupProgressLabel(makeup: NonNullable<RegisterReservation['makeup']>) {
+  if (makeup.fulfilled && makeup.actualVisitDate) {
+    return `Atlankyta: ${makeup.actualVisitDate} · Suplanuota: ${makeupSessionLabel(makeup)}`;
+  }
   const state = makeup.fulfilled
     ? 'Atlankyta'
     : makeup.status === 'scheduled'

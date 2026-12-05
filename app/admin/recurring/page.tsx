@@ -154,6 +154,7 @@ const ADMIN_VALUE_LABELS: Record<string, string> = {
   automatic_makeup: 'Automatiškai suplanuotas pakaitinis vizitas',
   adjust_usage: 'Užsiėmimų likučio korekcija',
   restore_attendance: 'Lankymo žymos atšaukimas',
+  update_attendance_date: 'Lankymo datos keitimas',
   mark_paid: 'Abonemento apmokėjimas',
   remove_reservation: 'Apsilankymo pašalinimas',
 };

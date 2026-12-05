@@ -22,7 +22,11 @@ const styles = readFileSync(
 test('attended visits get a separate check badge regardless of payment; other symbols stay plain', () => {
   assert.match(
     cell,
-    /reservation\?\.status === 'attended' \? \(\s*<span className=\{styles.attendanceCheck\} aria-hidden="true">\s*\{mark\?\.symbol\}\s*<\/span>\s*\) : \(\s*mark\?\.symbol\s*\)/,
+    /reservation\?\.status === 'attended' \? \(\s*<Tooltip label=\{actualVisitDate\}/,
+  );
+  assert.match(
+    cell,
+    /className=\{styles.attendanceCheck\}[\s\S]*?\{mark\?\.symbol\}\s*<\/span>\s*<\/Tooltip>\s*\) : \(\s*mark\?\.symbol/,
   );
   assert.match(cell, /data-tone=\{mark\?\.tone \|\| 'empty'\}/);
   assert.match(cell, /aria-label=\{label\}/);
