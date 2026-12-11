@@ -37,6 +37,7 @@ import styles from './OrderList.module.css';
 import { OrderListAction } from './OrderListAction';
 import { OrderNotifications } from './OrderNotifications';
 import { OrderPaymentQuickAction } from './OrderPaymentQuickAction';
+import { OrderPickupReminder, usePickupReminder } from './OrderPickupReminder';
 import { OrderTrackingStatus } from './OrderTrackingStatus';
 import { type Withdrawal, WithdrawalRequests } from './WithdrawalRequests';
 
@@ -74,6 +75,7 @@ export function OrdersPanel({
   const [status, setStatus] = useState<string | null>(initiallyPending ? 'paid' : 'active');
   const [activeSection, setActiveSection] = useState<string | null>('orders');
   const requestVersion = useRef(0);
+  const pickupReminder = usePickupReminder();
   const payment = activeSection === 'withdrawals' ? 'all' : status || 'active';
   const load = useCallback(async () => {
     const version = ++requestVersion.current;
@@ -321,6 +323,7 @@ export function OrdersPanel({
                       >
                         Išsami peržiūra
                       </Button>
+                      <OrderPickupReminder order={o} reminder={pickupReminder} disabled={busy} />
                     </div>
                   </Paper>
                 </li>
@@ -459,8 +462,9 @@ export function OrdersPanel({
               />
             )}
             <OrderTrackingStatus tracking={selected.dpdTracking} />
+            <OrderPickupReminder order={selected} reminder={pickupReminder} disabled={busy} />
             <OrderNotifications
-              key={`notifications:${selected.id}`}
+              key={`notifications:${selected.id}:${pickupReminder.lastDelivery?.orderId === selected.id ? pickupReminder.lastDelivery.id : ''}`}
               orderId={selected.id}
               version={`${selected.status}:${selected.fulfillmentRevision}`}
             />
