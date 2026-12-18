@@ -26,3 +26,9 @@ test('an explicit live order uses actual-receipt confirmation, while historical 
   assert.deepEqual(bankPaymentConfirmation('test'), { confirmTestPayment: true });
   assert.equal(orderStatusLabel('payment_review', 'live'), 'Mokėjimą reikia patikrinti');
 });
+
+test('manual shipments do not describe an external payment in either mode', () => {
+  for (const mode of ['live', 'test']) {
+    assert.equal(orderStatusLabel('paid', mode, 'manual'), 'Rankinis');
+  }
+});

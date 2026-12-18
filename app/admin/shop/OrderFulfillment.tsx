@@ -114,7 +114,11 @@ export function OrderFulfillment({
               <>
                 <TextInput
                   label="Siuntos numeris"
-                  description="Numeris bus rodomas pirkėjui ir išsiuntimo pranešime."
+                  description={
+                    order.manual
+                      ? undefined
+                      : 'Numeris bus rodomas pirkėjui ir išsiuntimo pranešime.'
+                  }
                   value={trackingNumber}
                   onChange={(event) => {
                     trackingEdited.current = true;
@@ -147,8 +151,8 @@ export function OrderFulfillment({
       )}
       {error && <Alert color="red">{error}</Alert>}
       <Text size="xs" c="dimmed">
-        Pirkėjas šią būseną matys savo užsakymo nuorodoje. Pažymėk išsiųstu tik perdavęs siuntą
-        vežėjui. Būsenos pakeitimas pats DPD siuntos nesukuria.
+        {!order.manual && 'Pirkėjas šią būseną matys savo užsakymo nuorodoje. '}
+        Pažymėk išsiųstu tik perdavęs siuntą vežėjui. Būsenos pakeitimas pats DPD siuntos nesukuria.
       </Text>
       {order.fulfillmentHistory.length > 0 && (
         <details>

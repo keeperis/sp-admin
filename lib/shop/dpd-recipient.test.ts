@@ -77,3 +77,24 @@ test('legacy free-text orders retain buyer contact details and require an explic
     country: 'LT',
   });
 });
+
+test('manual shipments omit overlength recipient email only from DPD fields', () => {
+  const longEmail = 'long-email-for-order-messages@example.invalid';
+  const order = {
+    manual: { weightKg: 2 },
+    customer: { ...customer, email: longEmail },
+    delivery: {
+      method: 'courier' as const,
+      label: 'DPD kurjeris',
+      location: '',
+      courierAddress: address,
+    },
+  };
+  assert.equal(initialDpdShipmentFields(order).recipient.email, '');
+  assert.equal(order.customer.email, longEmail);
+  assert.equal(
+    initialDpdShipmentFields({ ...order, manual: undefined }).recipient.email,
+    longEmail,
+  );
+  assert.equal(initialDpdShipmentFields({ ...order, customer }).recipient.email, customer.email);
+});

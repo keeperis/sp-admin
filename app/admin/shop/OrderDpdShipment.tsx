@@ -6,20 +6,24 @@ import {
   Checkbox,
   Group,
   Loader,
-  NumberInput,
   Paper,
   Select,
   Stack,
   Text,
-  TextInput,
   Title,
 } from '@mantine/core';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { shopRequest } from '@/lib/shop/client';
 import type { ShopDpdLocker, ShopOrderView } from '@/lib/shop/commerce-contract';
 import { initialDpdShipmentFields, type DpdRecipient as Recipient } from '@/lib/shop/dpd-recipient';
-
 import { canPrintDpdLabel } from '@/lib/shop/label-print';
+import {
+  DpdContactFields,
+  DpdCourierAddressFields,
+  DpdDeliverySelect,
+  DpdLockerSelect,
+  DpdWeightInput,
+} from './DpdShipmentFields';
 
 export type DpdTracking = { number: string; url: string };
 type Locker = ShopDpdLocker;
@@ -88,7 +92,7 @@ export function OrderDpdShipment({
   });
   const [lockers, setLockers] = useState<Locker[] | null>(null);
   const [loadingLockers, setLoadingLockers] = useState(false);
-  const [weightKg, setWeightKg] = useState<string | number>('');
+  const [weightKg, setWeightKg] = useState<string | number>(order.manual?.weightKg ?? '');
   const [confirmProduction, setConfirmProduction] = useState(false);
   const [format, setFormat] = useState<'A4' | 'A6'>('A6');
   const request = useRef<{ requestId: string; input: CreateInput } | null>(null);
@@ -439,62 +443,23 @@ export function OrderDpdShipment({
             <form onSubmit={createShipment}>
               <Stack gap="sm">
                 <Text size="sm" c="dimmed">
-                  Sukuriama viena pakuotė Lietuvoje. Pirkėjo pasirinkimas:{' '}
+                  Sukuriama viena pakuotė Lietuvoje. Pristatymas:{' '}
                   {order.delivery.location || order.delivery.label}.
                 </Text>
-                <TextInput
-                  label="Gavėjo vardas ir pavardė"
-                  value={recipient.name}
-                  onChange={(event) => changeRecipient('name', event.currentTarget.value)}
-                  error={
-                    recipientNameTooLong
-                      ? 'DPD gavėjo vardui ir pavardei priima iki 35 simbolių. Pakoreguok tik siuntos gavėjo įrašą.'
-                      : undefined
-                  }
-                  required
-                  maxLength={35}
+                <DpdContactFields
+                  recipient={recipient}
+                  changeRecipient={changeRecipient}
                   disabled={inputsDisabled}
                 />
-                <TextInput
-                  label="Gavėjo telefonas"
-                  description="Naudok tarptautinį formatą, pvz., +370…"
-                  type="tel"
-                  value={recipient.phone}
-                  onChange={(event) => changeRecipient('phone', event.currentTarget.value)}
-                  required
-                  pattern="[+][1-9][0-9]{7,14}"
-                  maxLength={16}
-                  disabled={inputsDisabled}
-                />
-                <TextInput
-                  label="Gavėjo el. paštas"
-                  type="email"
-                  value={recipient.email}
-                  onChange={(event) => changeRecipient('email', event.currentTarget.value)}
-                  description="DPD el. paštas neprivalomas; pristatymo pranešimui naudojamas telefonas."
-                  error={
-                    recipientEmailTooLong
-                      ? 'DPD priima iki 30 simbolių. Gali išvalyti šį lauką — užsakymo el. paštas nesikeis.'
-                      : undefined
-                  }
-                  maxLength={30}
-                  disabled={inputsDisabled}
-                />
-                <Select
-                  label="DPD pristatymo būdas"
-                  value={deliveryType}
-                  onChange={changeDeliveryType}
-                  data={[
-                    { value: 'locker', label: 'Į DPD paštomatą' },
-                    { value: 'courier', label: 'Kurjeriu gavėjo adresu' },
-                  ]}
-                  allowDeselect={false}
+                <DpdDeliverySelect
+                  deliveryType={deliveryType}
+                  changeDeliveryType={changeDeliveryType}
                   disabled={inputsDisabled}
                 />
                 {deliveryType === 'locker' && selectedLocker && (
                   <Paper withBorder radius="sm" p="sm">
                     <Text size="xs" c="dimmed" mb={4}>
-                      {buyerLocker?.id === lockerId
+                      {!order.manual && buyerLocker?.id === lockerId
                         ? 'Pirkėjo pasirinktas DPD paštomatas'
                         : 'Siuntai parinktas DPD paštomatas'}
                     </Text>
@@ -504,7 +469,7 @@ export function OrderDpdShipment({
                     <Text size="sm">
                       {selectedLocker.street}, {selectedLocker.city}, {selectedLocker.postalCode}
                     </Text>
-                    {buyerLocker?.id === lockerId && (
+                    {!order.manual && buyerLocker?.id === lockerId && (
                       <Text size="xs" c="dimmed" mt={4}>
                         Pasirinkimas perkeltas iš užsakymo. Įrašyk supakuotos siuntos svorį.
                       </Text>
@@ -520,14 +485,16 @@ export function OrderDpdShipment({
                 {buyerCourierAddress && (
                   <Paper withBorder radius="sm" p="sm">
                     <Text size="xs" c="dimmed" mb={4}>
-                      Pirkėjo nurodytas pristatymo adresas
+                      Užsakymo pristatymo adresas
                     </Text>
                     <Text size="sm" fw={600}>
                       {buyerCourierAddress.street}, {buyerCourierAddress.city},{' '}
                       {buyerCourierAddress.postalCode}
                     </Text>
                     <Text size="xs" c="dimmed" mt={4}>
-                      Adresas perkeltas iš užsakymo. Įrašyk supakuotos siuntos svorį.
+                      {order.manual
+                        ? 'Adresas ir svoris perkelti iš užsakymo.'
+                        : 'Adresas perkeltas iš užsakymo. Įrašyk supakuotos siuntos svorį.'}
                     </Text>
                   </Paper>
                 )}
@@ -545,18 +512,10 @@ export function OrderDpdShipment({
                 )}
                 {deliveryType === 'locker' ? (
                   lockers ? (
-                    <Select
-                      label="DPD paštomatas"
-                      placeholder="Ieškok pagal miestą, adresą ar pavadinimą"
-                      data={lockers.map((locker) => ({
-                        value: locker.id,
-                        label: `${locker.city} · ${locker.name} · ${locker.street}`,
-                      }))}
-                      value={lockerId || null}
-                      onChange={selectLocker}
-                      searchable
-                      required
-                      nothingFoundMessage="Paštomatų nerasta"
+                    <DpdLockerSelect
+                      lockers={lockers}
+                      lockerId={lockerId}
+                      selectLocker={selectLocker}
                       disabled={inputsDisabled}
                     />
                   ) : (
@@ -570,46 +529,16 @@ export function OrderDpdShipment({
                     </Button>
                   )
                 ) : (
-                  <>
-                    <TextInput
-                      label="Gatvė, namo ir buto numeris"
-                      value={recipient.street}
-                      onChange={(event) => changeRecipient('street', event.currentTarget.value)}
-                      required
-                      maxLength={35}
-                      disabled={inputsDisabled}
-                    />
-                    <TextInput
-                      label="Miestas"
-                      value={recipient.city}
-                      onChange={(event) => changeRecipient('city', event.currentTarget.value)}
-                      required
-                      maxLength={25}
-                      disabled={inputsDisabled}
-                    />
-                    <TextInput
-                      label="Pašto kodas"
-                      description="Lietuvos pašto kodas — 5 skaitmenys."
-                      value={recipient.postalCode}
-                      onChange={(event) => changeRecipient('postalCode', event.currentTarget.value)}
-                      required
-                      pattern="[0-9]{5}"
-                      maxLength={5}
-                      disabled={inputsDisabled}
-                    />
-                  </>
+                  <DpdCourierAddressFields
+                    recipient={recipient}
+                    changeRecipient={changeRecipient}
+                    disabled={inputsDisabled}
+                  />
                 )}
-                <NumberInput
-                  label="Supakuotos siuntos svoris (kg)"
-                  description={`Sverk kartu su pakuote. ${deliveryType === 'locker' ? 'Paštomatui — iki 20 kg.' : 'Kurjeriui — iki 31,5 kg.'}`}
-                  value={weightKg}
-                  onChange={setWeightKg}
-                  min={0.001}
-                  max={deliveryType === 'locker' ? 20 : 31.5}
-                  decimalScale={3}
-                  decimalSeparator=","
-                  allowNegative={false}
-                  required
+                <DpdWeightInput
+                  weightKg={weightKg}
+                  setWeightKg={setWeightKg}
+                  deliveryType={deliveryType}
                   disabled={inputsDisabled}
                 />
                 {production && (

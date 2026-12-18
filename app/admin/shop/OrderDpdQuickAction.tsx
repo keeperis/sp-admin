@@ -40,7 +40,7 @@ export function OrderDpdQuickAction({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [missing, setMissing] = useState<Context | null>(null);
-  const [weightKg, setWeightKg] = useState<number | string>('');
+  const [weightKg, setWeightKg] = useState<number | string>(order.manual?.weightKg ?? '');
   const maxWeightKg = order.delivery.method === 'parcel' ? 20 : 31.5;
   const locked = useRef(false);
   const request = useRef<Request | null>(null);
@@ -70,7 +70,9 @@ export function OrderDpdQuickAction({
           );
         if (!context.settings.credentialsConfigured)
           throw new Error('Pirmiausia išsaugok DPD prisijungimus: Nustatymai → DPD siuntimas.');
-        if (!context.suggestedWeightKg && !overrideWeight && !request.current) {
+        const packedWeight =
+          overrideWeight ?? context.order?.manual?.weightKg ?? order.manual?.weightKg;
+        if (!context.suggestedWeightKg && !packedWeight && !request.current) {
           setMissing(context);
           target?.close();
           return;
@@ -81,7 +83,7 @@ export function OrderDpdQuickAction({
             expectedConfigRevision: context.settings.revision,
             environment: context.settings.environment,
             confirmProduction: context.settings.environment === 'production',
-            ...(overrideWeight ? { weightKg: overrideWeight } : {}),
+            ...(packedWeight ? { weightKg: packedWeight } : {}),
           };
         const response = await fetch(`/api/admin/shop/orders/${order.id}/dpd/quick`, {
           method: 'POST',

@@ -10,13 +10,16 @@ export type DpdRecipient = {
   country: 'LT';
 };
 
-export function initialDpdShipmentFields(order: Pick<ShopOrderView, 'customer' | 'delivery'>) {
+export function initialDpdShipmentFields(
+  order: Pick<ShopOrderView, 'customer' | 'delivery' | 'manual'>,
+) {
   const deliveryType: 'courier' | 'locker' =
     order.delivery.method === 'courier' ? 'courier' : 'locker';
   const address =
     deliveryType === 'courier' ? order.delivery.courierAddress : order.delivery.dpdLocker;
   const recipient: DpdRecipient = {
     ...order.customer,
+    email: order.manual && order.customer.email.length > 30 ? '' : order.customer.email,
     street: address?.street || '',
     city: address?.city || '',
     postalCode: address?.postalCode || '',

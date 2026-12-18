@@ -30,6 +30,7 @@ import {
 } from '@/lib/shop/commerce-mode';
 import { DpdHandover } from './DpdHandover';
 import { DpdPickups } from './DpdPickups';
+import { ManualDpdOrder } from './ManualDpdOrder';
 import { OrderDpdQuickAction } from './OrderDpdQuickAction';
 import { type DpdTracking, OrderDpdShipment } from './OrderDpdShipment';
 import { OrderFulfillment } from './OrderFulfillment';
@@ -59,6 +60,7 @@ export function OrdersPanel({
   onChanged: () => void;
   initiallyPending: boolean;
 }) {
+  const [addingOrder, setAddingOrder] = useState(false);
   const [operation, setOperation] = useState<'pickup' | 'handover' | null>(null);
   const [fulfillment, setFulfillment] = useState<string | null>(
     initiallyPending ? 'pending' : 'all',
@@ -72,11 +74,16 @@ export function OrdersPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<string | null>(initiallyPending ? 'paid' : 'active');
+  const [status, setStatus] = useState<string | null>('active');
   const [activeSection, setActiveSection] = useState<string | null>('orders');
   const requestVersion = useRef(0);
   const pickupReminder = usePickupReminder();
-  const payment = activeSection === 'withdrawals' ? 'all' : status || 'active';
+  const payment =
+    activeSection === 'withdrawals'
+      ? 'all'
+      : status === 'active' && fulfillment === 'pending'
+        ? 'paid'
+        : status || 'active';
   const load = useCallback(async () => {
     const version = ++requestVersion.current;
     setBusy(true);
@@ -177,7 +184,9 @@ export function OrdersPanel({
       (status === 'all' ||
         (status === 'active'
           ? o.status !== 'expired' && o.status !== 'cancelled'
-          : o.status === status)) &&
+          : status === 'manual'
+            ? o.paymentMethod === 'manual'
+            : o.paymentMethod !== 'manual' && o.status === status)) &&
       (fulfillment === 'all' ||
         (o.status === 'paid' &&
           (fulfillment === 'pending'
@@ -201,6 +210,7 @@ export function OrdersPanel({
         </Button>
       </Group>
       <Group>
+        <Button onClick={() => setAddingOrder(true)}>Naujas užsakymas</Button>
         <Button variant="light" onClick={() => setOperation('pickup')}>
           Iškviesti kurjerį
         </Button>
@@ -235,7 +245,8 @@ export function OrdersPanel({
                 allowDeselect={false}
                 data={[
                   { value: 'active', label: 'Aktyvūs užsakymai' },
-                  { value: 'all', label: 'Visi mokėjimai' },
+                  { value: 'all', label: 'Visi užsakymai' },
+                  { value: 'manual', label: 'Rankiniai užsakymai' },
                   ...Object.entries(orderStatusLabels).map(([value, label]) => ({ value, label })),
                 ]}
               />
@@ -264,22 +275,31 @@ export function OrdersPanel({
                         <Text fw={600} size="sm">
                           {o.number}
                         </Text>
-                        <Text fw={600}>{euros(o.totalCents)}</Text>
+                        {o.paymentMethod !== 'manual' && (
+                          <Text fw={600}>{euros(o.totalCents)}</Text>
+                        )}
                       </Group>
                       <Text size="xs" c="dimmed" mb="sm">
                         {date(o.createdAt)}
                       </Text>
                       <Text size="sm">{o.customer.name}</Text>
-                      <Text size="xs" c="dimmed">
-                        {o.customer.email}
-                      </Text>
+                      {o.customer.email && (
+                        <Text size="xs" c="dimmed">
+                          {o.customer.email}
+                        </Text>
+                      )}
                       <Text size="sm" mt="sm">
-                        {o.lines.map((line) => `${line.name} × ${line.quantity}`).join(', ')}
+                        {o.manual
+                          ? `${o.manual.weightKg} kg`
+                          : o.lines.map((line) => `${line.name} × ${line.quantity}`).join(', ')}
                       </Text>
                     </div>
                     <Stack gap="xs">
-                      <Badge color={statusColor(o.status)} variant="light">
-                        {orderStatusLabel(o.status, o.mode)}
+                      <Badge
+                        color={o.paymentMethod === 'manual' ? 'blue' : statusColor(o.status)}
+                        variant="light"
+                      >
+                        {orderStatusLabel(o.status, o.mode, o.paymentMethod)}
                       </Badge>
                       {o.status === 'paid' && (
                         <Badge
@@ -289,9 +309,11 @@ export function OrdersPanel({
                           {fulfillmentStatusLabels[o.fulfillmentStatus]}
                         </Badge>
                       )}
-                      <Text size="xs" c="dimmed">
-                        {paymentLabel(o.paymentMethod, o.mode)}
-                      </Text>
+                      {o.paymentMethod !== 'manual' && (
+                        <Text size="xs" c="dimmed">
+                          {paymentLabel(o.paymentMethod, o.mode)}
+                        </Text>
+                      )}
                       <Text size="xs" c="dimmed">
                         {o.delivery.label} · {o.delivery.location}
                       </Text>
@@ -347,6 +369,21 @@ export function OrdersPanel({
           />
         </Tabs.Panel>
       </Tabs>
+      {addingOrder && (
+        <ManualDpdOrder
+          onClose={() => setAddingOrder(false)}
+          onCreated={(order) => {
+            setAddingOrder(false);
+            setActiveSection('orders');
+            setStatus('active');
+            setFulfillment('all');
+            setQuery('');
+            setOrders((current) => [order, ...current.filter((item) => item.id !== order.id)]);
+            openOrder(order);
+            void load();
+          }}
+        />
+      )}
       <Modal
         opened={operation !== null}
         onClose={() => {
@@ -381,8 +418,10 @@ export function OrdersPanel({
       >
         {selected && (
           <Stack>
-            <Badge color={statusColor(selected.status)}>
-              {orderStatusLabel(selected.status, selected.mode)}
+            <Badge
+              color={selected.paymentMethod === 'manual' ? 'blue' : statusColor(selected.status)}
+            >
+              {orderStatusLabel(selected.status, selected.mode, selected.paymentMethod)}
             </Badge>
             <Text fw={600} c={isLiveCommerce(selected.mode) ? 'teal' : 'orange'}>
               {isLiveCommerce(selected.mode)
@@ -417,29 +456,41 @@ export function OrdersPanel({
               <Text size="sm">Prekės rezervuotos iki: {date(selected.reservationExpiresAt)}</Text>
             )}
             <Text>
-              {selected.customer.name} · {selected.customer.email} ·{' '}
-              {selected.customer.phone || 'Telefonas nenurodytas'}
+              {[
+                selected.customer.name,
+                selected.customer.email,
+                selected.customer.phone || 'Telefonas nenurodytas',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </Text>
             <Text size="sm">
               {selected.delivery.label}: {selected.delivery.location}
             </Text>
-            {selected.lines.map((l) => (
-              <Group key={l.id} justify="space-between">
-                <Text>
-                  {l.name} × {l.quantity}
+            {selected.manual && (
+              <Text size="sm">Supakuotos siuntos svoris: {selected.manual.weightKg} kg</Text>
+            )}
+            {selected.paymentMethod !== 'manual' && (
+              <>
+                {selected.lines.map((l) => (
+                  <Group key={l.id} justify="space-between">
+                    <Text>
+                      {l.name} × {l.quantity}
+                    </Text>
+                    <Text>{euros(l.totalCents)}</Text>
+                  </Group>
+                ))}
+                <Text>Pristatymas: {euros(selected.shippingCents)}</Text>
+                <Text fw={700}>Iš viso: {euros(selected.totalCents)}</Text>
+                <Text size="sm">Mokėjimo paskirtis: {selected.paymentReference}</Text>
+                <Text size="sm">
+                  {selected.paymentMethod === 'card'
+                    ? paymentLabel(selected.paymentMethod, selected.mode)
+                    : `Pavedimas · ${selected.bank.beneficiaryName || 'Gavėjas nenurodytas'} · ${selected.bank.iban || 'IBAN nenurodytas'}`}
                 </Text>
-                <Text>{euros(l.totalCents)}</Text>
-              </Group>
-            ))}
-            <Text>Pristatymas: {euros(selected.shippingCents)}</Text>
-            <Text fw={700}>Iš viso: {euros(selected.totalCents)}</Text>
-            <Text size="sm">Mokėjimo paskirtis: {selected.paymentReference}</Text>
-            <Text size="sm">
-              {selected.paymentMethod === 'card'
-                ? paymentLabel(selected.paymentMethod, selected.mode)
-                : `Pavedimas · ${selected.bank.beneficiaryName || 'Gavėjas nenurodytas'} · ${selected.bank.iban || 'IBAN nenurodytas'}`}
-            </Text>
-            {selected.paidAt && <Text size="sm">Apmokėta: {date(selected.paidAt)}</Text>}
+                {selected.paidAt && <Text size="sm">Apmokėta: {date(selected.paidAt)}</Text>}
+              </>
+            )}
             {selected.status === 'paid' &&
               ['parcel', 'courier'].includes(selected.delivery.method) && (
                 <OrderDpdShipment
@@ -463,22 +514,30 @@ export function OrdersPanel({
             )}
             <OrderTrackingStatus tracking={selected.dpdTracking} />
             <OrderPickupReminder order={selected} reminder={pickupReminder} disabled={busy} />
-            <OrderNotifications
-              key={`notifications:${selected.id}:${pickupReminder.lastDelivery?.orderId === selected.id ? pickupReminder.lastDelivery.id : ''}`}
-              orderId={selected.id}
-              version={`${selected.status}:${selected.fulfillmentRevision}`}
-            />
-            <Text size="sm">Dokumentai patvirtinti: {date(selected.acceptedAt)}</Text>
-            {(selected.acceptedDocumentKinds || documentKinds).map((k) => (
-              <details key={k}>
-                <summary>
-                  {selected.documents[k].title} · {selected.documents[k].version}
-                </summary>
-                <Text size="sm" style={{ whiteSpace: 'pre-wrap' }} mt="sm">
-                  {selected.documents[k].body}
-                </Text>
-              </details>
-            ))}
+            {selected.customer.email && (
+              <OrderNotifications
+                key={`notifications:${selected.id}:${pickupReminder.lastDelivery?.orderId === selected.id ? pickupReminder.lastDelivery.id : ''}`}
+                orderId={selected.id}
+                version={`${selected.status}:${selected.fulfillmentRevision}`}
+              />
+            )}
+            {selected.paymentMethod !== 'manual' && (
+              <>
+                {selected.acceptedAt && (
+                  <Text size="sm">Dokumentai patvirtinti: {date(selected.acceptedAt)}</Text>
+                )}
+                {(selected.acceptedDocumentKinds || documentKinds).map((k) => (
+                  <details key={k}>
+                    <summary>
+                      {selected.documents[k].title} · {selected.documents[k].version}
+                    </summary>
+                    <Text size="sm" style={{ whiteSpace: 'pre-wrap' }} mt="sm">
+                      {selected.documents[k].body}
+                    </Text>
+                  </details>
+                ))}
+              </>
+            )}
             {selected.paymentMethod === 'bank_transfer' &&
               selected.status === 'awaiting_payment' &&
               (confirming ? (

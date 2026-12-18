@@ -135,11 +135,12 @@ export type ShopDpdLocker = {
   country: 'LT';
 };
 export type ShopOrderView = {
+  manual?: { weightKg: number };
   id: string;
   number: string;
   mode: ShopCommerceMode;
   status: OrderStatus;
-  paymentMethod: 'card' | 'bank_transfer';
+  paymentMethod: 'card' | 'bank_transfer' | 'manual';
   createdAt: string;
   paidAt: string | null;
   reservationExpiresAt: string | null;
@@ -168,7 +169,7 @@ export type ShopOrderView = {
   seller: CommerceSettings['seller'];
   documents: CommerceSettings['documents'];
   acceptedDocumentKinds?: DocumentKind[];
-  acceptedAt: string;
+  acceptedAt: string | null;
   checkoutUrl: string | null;
   withdrawalRequestedAt: string | null;
 };
