@@ -28,6 +28,7 @@ import {
   orderStatusLabel,
   paymentLabel,
 } from '@/lib/shop/commerce-mode';
+import type { ShopProduct } from '@/lib/shop/contract';
 import { DpdHandover } from './DpdHandover';
 import { DpdPickups } from './DpdPickups';
 import { ManualDpdOrder } from './ManualDpdOrder';
@@ -54,9 +55,13 @@ const statusColor = (status: ShopOrderView['status']) =>
         ? 'yellow'
         : 'gray';
 export function OrdersPanel({
+  products,
+  onStockChanged,
   onChanged,
   initiallyPending,
 }: {
+  products: ShopProduct[];
+  onStockChanged: () => void;
   onChanged: () => void;
   initiallyPending: boolean;
 }) {
@@ -275,8 +280,12 @@ export function OrdersPanel({
                         <Text fw={600} size="sm">
                           {o.number}
                         </Text>
-                        {o.paymentMethod !== 'manual' && (
+                        {o.paymentMethod !== 'manual' ? (
                           <Text fw={600}>{euros(o.totalCents)}</Text>
+                        ) : (
+                          o.manual?.amountCents !== undefined && (
+                            <Text fw={600}>{euros(o.manual.amountCents)}</Text>
+                          )
                         )}
                       </Group>
                       <Text size="xs" c="dimmed" mb="sm">
@@ -288,11 +297,21 @@ export function OrdersPanel({
                           {o.customer.email}
                         </Text>
                       )}
-                      <Text size="sm" mt="sm">
-                        {o.manual
-                          ? `${o.manual.weightKg} kg`
-                          : o.lines.map((line) => `${line.name} × ${line.quantity}`).join(', ')}
-                      </Text>
+                      {o.lines.length > 0 && (
+                        <Text size="sm" mt="sm">
+                          {o.lines.map((line) => `${line.name} × ${line.quantity}`).join(', ')}
+                        </Text>
+                      )}
+                      {o.manual?.description && (
+                        <Text size="sm" lineClamp={2}>
+                          {o.manual.description}
+                        </Text>
+                      )}
+                      {o.manual && (
+                        <Text size="sm" c="dimmed">
+                          {o.manual.weightKg} kg
+                        </Text>
+                      )}
                     </div>
                     <Stack gap="xs">
                       <Badge
@@ -371,8 +390,10 @@ export function OrdersPanel({
       </Tabs>
       {addingOrder && (
         <ManualDpdOrder
+          products={products}
           onClose={() => setAddingOrder(false)}
           onCreated={(order) => {
+            if (order.lines.length) onStockChanged();
             setAddingOrder(false);
             setActiveSection('orders');
             setStatus('active');
@@ -470,16 +491,24 @@ export function OrdersPanel({
             {selected.manual && (
               <Text size="sm">Supakuotos siuntos svoris: {selected.manual.weightKg} kg</Text>
             )}
+            {selected.lines.map((line) => (
+              <Group key={line.id} justify="space-between">
+                <Text>
+                  {line.name} × {line.quantity}
+                </Text>
+                {selected.paymentMethod !== 'manual' && <Text>{euros(line.totalCents)}</Text>}
+              </Group>
+            ))}
+            {selected.manual?.description && (
+              <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                {selected.manual.description}
+              </Text>
+            )}
+            {selected.manual?.amountCents !== undefined && (
+              <Text fw={700}>Užsakymo suma: {euros(selected.manual.amountCents)}</Text>
+            )}
             {selected.paymentMethod !== 'manual' && (
               <>
-                {selected.lines.map((l) => (
-                  <Group key={l.id} justify="space-between">
-                    <Text>
-                      {l.name} × {l.quantity}
-                    </Text>
-                    <Text>{euros(l.totalCents)}</Text>
-                  </Group>
-                ))}
                 <Text>Pristatymas: {euros(selected.shippingCents)}</Text>
                 <Text fw={700}>Iš viso: {euros(selected.totalCents)}</Text>
                 <Text size="sm">Mokėjimo paskirtis: {selected.paymentReference}</Text>

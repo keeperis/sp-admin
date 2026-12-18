@@ -135,7 +135,7 @@ export type ShopDpdLocker = {
   country: 'LT';
 };
 export type ShopOrderView = {
-  manual?: { weightKg: number };
+  manual?: { weightKg: number; description?: string; amountCents?: number };
   id: string;
   number: string;
   mode: ShopCommerceMode;

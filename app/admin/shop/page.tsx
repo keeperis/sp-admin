@@ -95,6 +95,9 @@ function ShopAdminContent() {
   }
   const refreshStatistics = useCallback(() => setStatisticsVersion((value) => value + 1), []);
   const [snapshot, setSnapshot] = useState<ShopSnapshot | null>(null);
+  const applySnapshot = useCallback((latest: ShopSnapshot) => {
+    setSnapshot((current) => (!current || latest.revision >= current.revision ? latest : current));
+  }, []);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -125,13 +128,13 @@ function ShopAdminContent() {
     setLoading(true);
     setError('');
     try {
-      setSnapshot(await shopRequest('state'));
+      applySnapshot(await shopRequest('state'));
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applySnapshot]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -167,7 +170,7 @@ function ShopAdminContent() {
         data: value,
         ...(baseStock === undefined ? {} : { baseStock }),
       });
-      setSnapshot(updated);
+      applySnapshot(updated);
       setDirty(false);
       saved = true;
       notifications.show({
@@ -197,7 +200,7 @@ function ShopAdminContent() {
         confirmDeletion: true,
         ...(replacementCategoryId ? { replacementCategoryId } : {}),
       });
-      setSnapshot(updated);
+      applySnapshot(updated);
       setCategory(null);
       setDirty(false);
       notifications.show({
@@ -222,7 +225,7 @@ function ShopAdminContent() {
     setBusy(true);
     setError('');
     try {
-      setSnapshot(
+      applySnapshot(
         await shopRequest(`collections/${collection.id}`, 'DELETE', {
           revision: snapshot.revision,
           confirmDeletion: true,
@@ -250,7 +253,7 @@ function ShopAdminContent() {
     if (!saved) {
       try {
         // Refresh concurrent inventory without discarding this row's local draft.
-        setSnapshot(await shopRequest('state'));
+        applySnapshot(await shopRequest('state'));
       } catch {
         // Keep the save error and draft; the existing refresh action remains available.
       } finally {
@@ -268,6 +271,17 @@ function ShopAdminContent() {
     setCollection(null);
     setDirty(false);
     setError('');
+  }
+  async function refreshOrderStock() {
+    try {
+      applySnapshot(await shopRequest('state'));
+    } catch {
+      notifications.show({
+        color: 'yellow',
+        title: 'Užsakymas sukurtas',
+        message: 'Nepavyko įkelti naujų prekių likučių. Atnaujink parduotuvės duomenis.',
+      });
+    }
   }
   async function refresh() {
     if (mutationLock.current || uploading) return;
@@ -409,7 +423,7 @@ function ShopAdminContent() {
               onClick={async () => {
                 setBusy(true);
                 try {
-                  setSnapshot(await shopRequest('bootstrap', 'POST', {}));
+                  applySnapshot(await shopRequest('bootstrap', 'POST', {}));
                   setContentKey((k) => k + 1);
                 } catch (e) {
                   setError((e as Error).message);
@@ -438,6 +452,8 @@ function ShopAdminContent() {
               key={pendingOrdersOpen}
               initiallyPending={pendingOrdersOpen > 0}
               onChanged={refreshStatistics}
+              products={data.products}
+              onStockChanged={refreshOrderStock}
             />
           </Tabs.Panel>
 

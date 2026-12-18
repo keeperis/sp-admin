@@ -1,10 +1,24 @@
 'use client';
-import { Alert, Button, Group, Loader, Modal, Stack } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  Fieldset,
+  Group,
+  Loader,
+  Modal,
+  MultiSelect,
+  NumberInput,
+  Stack,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
 import { type FormEvent, useRef, useState } from 'react';
 import useSWR from 'swr';
 import { shopRequest } from '@/lib/shop/client';
 import type { ShopDpdLocker, ShopOrderView } from '@/lib/shop/commerce-contract';
+import type { ShopProduct } from '@/lib/shop/contract';
 import type { DpdRecipient } from '@/lib/shop/dpd-recipient';
+import { type ManualItemDraft, manualOrderContents } from '@/lib/shop/manual-order-contents';
 import {
   DpdContactFields,
   DpdCourierAddressFields,
@@ -24,12 +38,17 @@ const emptyRecipient: DpdRecipient = {
 };
 
 export function ManualDpdOrder({
+  products,
   onClose,
   onCreated,
 }: {
+  products: ShopProduct[];
   onClose: () => void;
   onCreated: (order: ShopOrderView) => void;
 }) {
+  const [items, setItems] = useState<ManualItemDraft[]>([]);
+  const [description, setDescription] = useState('');
+  const [amount, setAmount] = useState('');
   const [deliveryType, setDeliveryType] = useState<'locker' | 'courier'>('locker');
   const [recipient, setRecipient] = useState(emptyRecipient);
   const [lockerId, setLockerId] = useState('');
@@ -44,6 +63,7 @@ export function ManualDpdOrder({
   );
   const selectedLocker = lockers.data?.lockers.find((item) => item.id === lockerId);
 
+  const productById = new Map(products.map((product) => [product.id, product]));
   function changeRecipient(key: keyof DpdRecipient, value: string) {
     setRecipient((current) => ({ ...current, [key]: value }));
   }
@@ -62,7 +82,13 @@ export function ManualDpdOrder({
       setError('Pasirink DPD paštomatą.');
       return;
     }
+    const contents = manualOrderContents(items, description, amount);
+    if ('error' in contents) {
+      setError(contents.error);
+      return;
+    }
     const input = {
+      ...contents,
       recipient: {
         ...recipient,
         ...(deliveryType === 'locker' && selectedLocker
@@ -109,6 +135,76 @@ export function ManualDpdOrder({
     >
       <form onSubmit={submit}>
         <Stack>
+          <Fieldset legend="Užsakymo turinys (neprivaloma)">
+            <Stack gap="sm">
+              <MultiSelect
+                label="Katalogo prekės"
+                description="Pasirinktas kiekis išskaičiuojamas iš likučio. Jei prekės trūksta, likutis tampa 0."
+                placeholder="Ieškoti prekės"
+                data={products.map((product) => ({
+                  value: product.id,
+                  label: [
+                    product.name,
+                    `likutis ${product.stock} vnt.`,
+                    product.status === 'draft'
+                      ? 'juodraštis'
+                      : product.status === 'archived'
+                        ? 'archyvuota'
+                        : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · '),
+                }))}
+                value={items.map((item) => item.id)}
+                onChange={(ids) =>
+                  setItems((current) =>
+                    ids.map((id) => current.find((item) => item.id === id) || { id, quantity: 1 }),
+                  )
+                }
+                maxValues={40}
+                searchable
+                hidePickedOptions
+                nothingFoundMessage="Prekių nerasta"
+                disabled={busy}
+              />
+              {items.map(({ id, quantity }) => (
+                <NumberInput
+                  key={id}
+                  label={`Kiekis · ${productById.get(id)?.name || id}`}
+                  value={quantity}
+                  min={1}
+                  max={999}
+                  allowDecimal={false}
+                  allowNegative={false}
+                  clampBehavior="none"
+                  required
+                  disabled={busy}
+                  onChange={(value) =>
+                    setItems((current) =>
+                      current.map((item) => (item.id === id ? { id, quantity: value } : item)),
+                    )
+                  }
+                />
+              ))}
+              <Textarea
+                label="Papildomos prekės ar užsakymo aprašymas"
+                value={description}
+                onChange={(event) => setDescription(event.currentTarget.value)}
+                maxLength={500}
+                autosize
+                minRows={2}
+                disabled={busy}
+              />
+              <TextInput
+                label="Užsakymo suma (EUR)"
+                placeholder="0,00"
+                inputMode="decimal"
+                value={amount}
+                onChange={(event) => setAmount(event.currentTarget.value)}
+                disabled={busy}
+              />
+            </Stack>
+          </Fieldset>
           <DpdContactFields
             orderEmail
             recipient={recipient}
