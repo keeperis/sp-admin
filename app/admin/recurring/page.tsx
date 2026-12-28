@@ -39,6 +39,7 @@ import {
 } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
+import { singleVisits } from '@/lib/recurring/attendance-register';
 import { automaticMakeupNotification } from '@/lib/recurring/automatic-makeup';
 import type { ContactDetails } from '@/lib/recurring/contact-details';
 import { revalidateRecurringData } from '@/lib/recurring/revalidate';
@@ -1721,11 +1722,25 @@ export default function RecurringAdminPage() {
                                 <Badge variant="light" w="max-content">
                                   {adminValueLabel(reservation.reservationType)}
                                 </Badge>
-                                {reservation.coverage === 'uncovered' && (
-                                  <Text size="xs" c="orange">
-                                    Be abonemento · apmokėjimas nesuregistruotas
-                                  </Text>
-                                )}
+                                {reservation.coverage === 'uncovered' &&
+                                  (reservation.status === 'attended' ? (
+                                    singleVisits(
+                                      reservation,
+                                      reservation.occurrence?.date || '–',
+                                    ).map((visit) => (
+                                      <Text
+                                        key={visit.index}
+                                        size="xs"
+                                        c={visit.paid ? 'green' : 'orange'}
+                                      >
+                                        Vienkartinis apsilankymas {visit.label}
+                                      </Text>
+                                    ))
+                                  ) : (
+                                    <Text size="xs" c="orange">
+                                      Be abonemento
+                                    </Text>
+                                  ))}
                               </Table.Td>
                               <Table.Td>
                                 <Badge

@@ -32,6 +32,7 @@ export type RegisterReservation = {
   countsTowardsUsage?: boolean;
   actualVisitDate?: string | null;
   extraVisitDates?: string[];
+  paidVisitIndexes?: number[];
   updatedAt?: string;
   makeup?: (MakeupSession & { status: string; actualVisitDate?: string | null }) | null;
   makeupFor?: MakeupSession | null;
@@ -144,6 +145,24 @@ export function reservationPaymentLabel(subscription?: ParticipantSubscription) 
       : 'Apmokėjimas nepažymėtas';
 }
 
+// Index 0 is the original visit. Extras stay in recording order even when dates repeat.
+export function singleVisits(reservation: RegisterReservation | undefined, cellDate: string) {
+  if (reservation?.coverage !== 'uncovered' || reservation.status !== 'attended') return [];
+  return [reservation.actualVisitDate || cellDate, ...(reservation.extraVisitDates || [])].map(
+    (date, index) => {
+      const paid = reservation.paidVisitIndexes?.includes(index) ?? false;
+      const title = `${index + 1} · ${date}`;
+      return {
+        index,
+        date,
+        paid,
+        title,
+        label: `${title} · ${paid ? 'Apmokėta' : 'Apmokėjimas nepažymėtas'}`,
+      };
+    },
+  );
+}
+
 export function reservationMark(
   reservation: RegisterReservation,
   occurrence?: RegisterOccurrence,
@@ -156,13 +175,14 @@ export function reservationMark(
     return { symbol: 'A', label: 'Atšauktas visas užsiėmimas', tone: 'cancelled' };
   }
   if (reservation.status === 'scheduled' || reservation.status === 'attended') {
-    return {
-      ...REGISTER_MARKS[reservation.status],
-      tone:
-        reservation.coverage !== 'uncovered' && subscription?.paymentStatus === 'paid'
-          ? 'attended'
-          : 'planned',
-    };
+    const paid =
+      reservation.coverage === 'uncovered'
+        ? reservation.status === 'attended' &&
+          Array.from({ length: 1 + (reservation.extraVisitDates?.length ?? 0) }, (_, index) =>
+            reservation.paidVisitIndexes?.includes(index),
+          ).every(Boolean)
+        : subscription?.paymentStatus === 'paid';
+    return { ...REGISTER_MARKS[reservation.status], tone: paid ? 'attended' : 'planned' };
   }
   return (
     REGISTER_MARKS[reservation.status] || {

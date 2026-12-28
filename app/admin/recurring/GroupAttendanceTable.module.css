@@ -281,6 +281,34 @@
   box-shadow: inset 0 -3px var(--mantine-color-orange-6);
 }
 
+.mark[data-singles="true"] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  padding: 1px;
+  gap: 1px;
+}
+
+.singleVisit {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-block: 2px;
+}
+
+.singleVisit[data-single-paid="true"] {
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--register-paid-color);
+  background: var(--mantine-color-green-light);
+  color: var(--register-paid-color);
+}
+
+.mark[data-singles="true"][data-tone="attended"] {
+  box-shadow: none;
+}
+
 .mark[data-tone="planned"],
 .key[data-tone="planned"] {
   --mark-bg: var(--mantine-color-blue-1);
@@ -425,6 +453,12 @@
     width: 18px;
     height: 18px;
     font-size: 12px;
+  }
+
+  .mark .singleVisit .attendanceCheck {
+    width: 16px;
+    height: 16px;
+    font-size: 11px;
   }
 
   .legend {

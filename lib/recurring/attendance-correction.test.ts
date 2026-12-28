@@ -72,3 +72,20 @@ test('correcting the primary visit date reports the new date or return to ordina
     'Atkurta įprasta atvykimo žyma.',
   );
 });
+
+test('paid single visits cannot be cleared and standalone actions never imply a debit or a credit', () => {
+  const item = { ...reservation, coverage: 'uncovered' as const, status: 'attended' };
+  assert.equal(attendanceCorrectionAction(item), 'restore');
+  assert.equal(attendanceCorrectionAction({ ...item, paidVisitIndexes: [0] }), null);
+  const visit = { coverage: 'uncovered', visitDate: '2026-09-26' };
+  for (const action of ['add_extra', 'remove_extra']) {
+    const message = attendanceCorrectionMessage({ ...visit, action });
+    assert.match(message, /2026-09-26/);
+    assert.match(message, /likutis nepakeistas/);
+    assert.doesNotMatch(message, /įskaitytas|grąžintas/);
+  }
+  assert.match(
+    attendanceCorrectionMessage({ ...visit, action: 'mark_single_paid' }),
+    /2026-09-26 vienkartinis apsilankymas pažymėtas kaip apmokėtas/,
+  );
+});

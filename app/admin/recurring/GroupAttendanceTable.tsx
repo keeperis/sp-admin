@@ -45,7 +45,12 @@ import {
 } from '@/lib/recurring/participants';
 import { revalidateRecurringData } from '@/lib/recurring/revalidate';
 import type { SiteKey } from '@/lib/site';
-import { AttendanceCell, type AttendanceChange, type VisitDateRequest } from './AttendanceCell';
+import {
+  AttendanceCell,
+  type AttendanceChange,
+  type SinglePaymentRequest,
+  type VisitDateRequest,
+} from './AttendanceCell';
 import styles from './GroupAttendanceTable.module.css';
 import { GroupMembershipEditor } from './GroupMembershipEditor';
 
@@ -115,12 +120,16 @@ function GroupAttendanceContent({
   const { mutate: refresh } = useSWRConfig();
   const [saving, setSaving] = useState(false);
   const saveLock = useRef(false);
+  // Keep the previous success toast from covering the next visit menu on narrow screens.
+  const visitNoticeId = `single-visit-${group.id}`;
+  const dismissVisitNotice = () => notifications.hide(visitNoticeId);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [makeupWarning, setMakeupWarning] = useState<string | null>(null);
   const [pendingRemoval, setPendingRemoval] = useState<{
     change: AttendanceCorrection;
     name: string;
   } | null>(null);
+  const [pendingPayment, setPendingPayment] = useState<SinglePaymentRequest | null>(null);
   const [pendingVisitDate, setPendingVisitDate] = useState<VisitDateRequest | null>(null);
   const [visitDate, setVisitDate] = useState('');
   const requestVisitDate = (request: VisitDateRequest) => {
@@ -129,7 +138,12 @@ function GroupAttendanceContent({
     setPendingVisitDate(request);
   };
   const recordAttendance = async (
-    change: AttendanceChange | AttendanceCorrection | ExtraVisitChange | ActualVisitDateChange,
+    change:
+      | AttendanceChange
+      | AttendanceCorrection
+      | ExtraVisitChange
+      | ActualVisitDateChange
+      | SinglePaymentRequest['change'],
   ) => {
     if (saveLock.current) return;
     saveLock.current = true;
@@ -150,11 +164,14 @@ function GroupAttendanceContent({
       const missingSeat =
         result.action === 'remove_extra' && result.displacedDate && !result.restoredDate;
       notifications.show({
+        id: result.coverage === 'uncovered' ? visitNoticeId : undefined,
         color: missingSeat ? 'yellow' : 'green',
         title:
-          'action' in change && change.action !== 'add_extra'
-            ? 'Apsilankymas pataisytas'
-            : 'Lankymas išsaugotas',
+          result.action === 'mark_single_paid'
+            ? 'Apmokėjimas pažymėtas'
+            : 'action' in change && change.action !== 'add_extra'
+              ? 'Apsilankymas pataisytas'
+              : 'Lankymas išsaugotas',
         message:
           'action' in change
             ? attendanceCorrectionMessage(result)
@@ -165,6 +182,7 @@ function GroupAttendanceContent({
                 : 'Dalyvis neatvyko.',
       });
       setPendingVisitDate(null);
+      setPendingPayment(null);
       if ('action' in change) setPendingRemoval(null);
       const makeupNotice = automaticMakeupNotification(result.automaticMakeup);
       if (makeupNotice) {
@@ -428,7 +446,12 @@ function GroupAttendanceContent({
                                     onRecord={recordAttendance}
                                     onRequestDate={requestVisitDate}
                                     onCorrect={correctAttendance}
+                                    onOpen={dismissVisitNotice}
                                     onMarkPaid={markPaid}
+                                    onRequestPayment={(request) => {
+                                      setSaveError(null);
+                                      setPendingPayment(request);
+                                    }}
                                     onViewParticipant={onViewParticipant}
                                   />
                                 ))
@@ -510,6 +533,7 @@ function GroupAttendanceContent({
                   Atšauktas užsiėmimas atlankytas
                 </span>
                 <span>€ Be abonemento · apmokėjimas nesuregistruotas</span>
+                <span>✓1 Vienkartinis apsilankymas · apmokėta</span>
                 <span>
                   <span className={styles.periodKey} data-period-paid="false" />
                   Vienas abonemento periodas · apmokėjimas nepažymėtas
@@ -563,8 +587,9 @@ function GroupAttendanceContent({
               />
               {pendingVisitDate.kind === 'extra' && (
                 <Text size="sm" c="dimmed">
-                  Abonemento likutis sumažės vienu apsilankymu. Jei liko suplanuotų užsiėmimų,
-                  paskutinė rezervacija bus atlaisvinta.
+                  {pendingVisitDate.period
+                    ? 'Abonemento likutis sumažės vienu apsilankymu. Jei liko suplanuotų užsiėmimų, paskutinė rezervacija bus atlaisvinta.'
+                    : 'Apsilankymas bus pridėtas be abonemento. Apmokėjimą galėsite pažymėti atskirai.'}
                 </Text>
               )}
               {saveError && <Alert color="red">{saveError}</Alert>}
@@ -583,6 +608,37 @@ function GroupAttendanceContent({
             </Stack>
           </form>
         )}
+      </Modal>
+      <Modal
+        opened={Boolean(pendingPayment)}
+        onClose={() => !saving && setPendingPayment(null)}
+        title="Vienkartinis apsilankymas"
+        closeOnClickOutside={!saving}
+        closeOnEscape={!saving}
+        withCloseButton={!saving}
+      >
+        <Stack>
+          <Text fw={500}>
+            {pendingPayment?.name} · {pendingPayment?.visit}
+          </Text>
+          <Text size="sm">
+            Patvirtinkite, kad už šį apsilankymą jau sumokėta. Pinigai nebus nuskaičiuoti, o
+            abonemento likutis nesikeis. Patvirtinus šios žymos pašalinti negalėsite.
+          </Text>
+          {saveError && <Alert color="red">{saveError}</Alert>}
+          <Group justify="flex-end">
+            <Button variant="default" disabled={saving} onClick={() => setPendingPayment(null)}>
+              Grįžti
+            </Button>
+            <Button
+              color="green"
+              loading={saving}
+              onClick={() => pendingPayment && void recordAttendance(pendingPayment.change)}
+            >
+              Patvirtinti apmokėjimą
+            </Button>
+          </Group>
+        </Stack>
       </Modal>
       <Modal
         opened={Boolean(pendingRemoval)}

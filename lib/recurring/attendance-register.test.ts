@@ -14,6 +14,7 @@ import {
   registerRows,
   reservationMark,
   reservedMembershipCount,
+  singleVisits,
 } from './attendance-register';
 import type { ParticipantSubscription } from './participants';
 
@@ -467,5 +468,43 @@ test('makeup visit identifies the original date, Vilnius time and group', () => 
   assert.equal(
     makeupSourceLabel({ ...source, fulfilled: false }),
     'Vietoje užsiėmimo: 2026-09-19 10:30 · Šeštadienio grupė',
+  );
+});
+
+test('single payments identify the original visit and extras by recording order even on the same day', () => {
+  const item = reservation('s1', {
+    status: 'attended',
+    coverage: 'uncovered',
+    actualVisitDate: '2026-09-17',
+    extraVisitDates: ['2026-09-17', '2026-09-16'],
+    paidVisitIndexes: [1],
+  });
+  assert.deepEqual(
+    singleVisits(item, occurrence.date).map((visit) => visit.label),
+    [
+      '1 · 2026-09-17 · Apmokėjimas nepažymėtas',
+      '2 · 2026-09-17 · Apmokėta',
+      '3 · 2026-09-16 · Apmokėjimas nepažymėtas',
+    ],
+  );
+  assert.equal(
+    reservationMark(item, occurrence, member('s1', { paymentStatus: 'paid' })).tone,
+    'planned',
+  );
+  const settled = { ...item, paidVisitIndexes: [0, 1, 2] };
+  assert.equal(
+    reservationMark(settled, occurrence, member('s1', { paymentStatus: 'pending' })).tone,
+    'attended',
+  );
+  const [row] = registerRows(data({ reservations: [settled] }));
+  assert.deepEqual(registerPeriodFrames(row, [{ date: occurrence.date, time: '10:30' }]), [null]);
+  assert.deepEqual(singleVisits({ ...item, coverage: 'subscription' }, occurrence.date), []);
+  assert.deepEqual(singleVisits({ ...item, status: 'no_show' }, occurrence.date), []);
+  assert.equal(
+    singleVisits(
+      { ...item, actualVisitDate: null, paidVisitIndexes: undefined },
+      occurrence.date,
+    )[0].label,
+    '1 · 2026-09-19 · Apmokėjimas nepažymėtas',
   );
 });
