@@ -14,6 +14,8 @@ export type ParticipantSubscription = {
   purchaseChannel?: string;
   paymentStatus?: string;
   canMarkPaid?: boolean;
+  canRemoveFromGroup?: boolean;
+  updatedAt?: string;
   paidAt?: string | null;
 };
 

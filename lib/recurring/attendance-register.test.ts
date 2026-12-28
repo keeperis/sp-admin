@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   type AttendanceRegister,
+  groupMemberRemoval,
   homeGroupLabels,
   makeupProgressLabel,
   makeupSourceLabel,
@@ -507,4 +508,56 @@ test('single payments identify the original visit and extras by recording order 
     )[0].label,
     '1 · 2026-09-19 · Apmokėjimas nepažymėtas',
   );
+});
+
+test('removing a mistaken participant snapshots all periods and only their own scheduled visits', () => {
+  const version = '2026-12-28T15:00:00.000Z';
+  const options = { canRemoveFromGroup: true, updatedAt: version };
+  const rows = registerRows(
+    data({
+      subscriptions: [
+        member('s1', options),
+        member('s2', options),
+        member('s3', { ...options, customerEmail: 'other@example.invalid' }),
+      ],
+      reservations: [reservation('s1'), reservation('s3')],
+    }),
+  );
+  const target = rows.find((row) => row.email === 'test@example.invalid')!;
+  assert.deepEqual(groupMemberRemoval(target, group.id)?.request, {
+    action: 'remove',
+    subscriptions: [
+      { id: 's1', updatedAt: version },
+      { id: 's2', updatedAt: version },
+    ],
+    reservationIds: ['r-s1'],
+  });
+  assert.equal(groupMemberRemoval(target, 'other'), null);
+  const empty = { ...target, cells: new Map() };
+  assert.deepEqual(groupMemberRemoval(empty, group.id)?.request.reservationIds, []);
+  assert.equal(groupMemberRemoval({ ...empty, guest: true }, group.id), null);
+  for (const field of [
+    { updatedAt: undefined },
+    { canRemoveFromGroup: false },
+    { defaultGroupId: 'other' },
+  ]) {
+    assert.equal(
+      groupMemberRemoval(
+        {
+          ...empty,
+          subscriptions: [member('s1', options), member('s2', { ...options, ...field })],
+        },
+        group.id,
+      ),
+      null,
+    );
+  }
+  for (const extra of [
+    { status: 'attended' },
+    { status: 'no_show' },
+    { reservationType: 'makeup' },
+  ]) {
+    target.cells.set(occurrence.date, [reservation('s1', extra)]);
+    assert.equal(groupMemberRemoval(target, group.id), null);
+  }
 });

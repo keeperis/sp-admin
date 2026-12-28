@@ -316,6 +316,29 @@ export function registerMonths(columns: RegisterColumn[]) {
   return months;
 }
 
+// Take an exact snapshot for the confirmation dialog, including every period in
+// this row. The server verifies it again under the seat and schedule locks.
+export function groupMemberRemoval(row: RegisterRow, groupId: string) {
+  if (row.guest || !row.subscriptions.length) return null;
+  const subscriptions: { id: string; updatedAt: string }[] = [];
+  for (const pass of row.subscriptions) {
+    if (!pass.canRemoveFromGroup || !pass.updatedAt || pass.defaultGroupId !== groupId) return null;
+    subscriptions.push({ id: pass.id, updatedAt: pass.updatedAt });
+  }
+  const reservationIds: string[] = [];
+  for (const visits of row.cells.values()) {
+    for (const visit of visits) {
+      if (visit.status !== 'scheduled' || visit.reservationType !== 'default') return null;
+      reservationIds.push(visit.id);
+    }
+  }
+  return {
+    name: row.name,
+    email: row.email,
+    request: { action: 'remove' as const, subscriptions, reservationIds },
+  };
+}
+
 export function registerRows(data: AttendanceRegister, today = vilniusDate()) {
   const rows = new Map<string, RegisterRow>();
   const rowBySubscription = new Map<string, RegisterRow>();

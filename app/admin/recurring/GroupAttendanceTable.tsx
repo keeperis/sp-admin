@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  ActionIcon,
   Alert,
   Anchor,
   Badge,
@@ -15,7 +16,13 @@ import {
   Title,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconChevronDown, IconChevronRight, IconInfoCircle, IconPlus } from '@tabler/icons-react';
+import {
+  IconChevronDown,
+  IconChevronRight,
+  IconInfoCircle,
+  IconPlus,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import {
@@ -26,6 +33,7 @@ import {
 } from '@/lib/recurring/attendance-correction';
 import {
   type AttendanceRegister,
+  groupMemberRemoval,
   homeGroupLabels,
   REGISTER_MARKS,
   type RegisterGroup,
@@ -129,6 +137,7 @@ function GroupAttendanceContent({
     change: AttendanceCorrection;
     name: string;
   } | null>(null);
+  const [pendingMember, setPendingMember] = useState<ReturnType<typeof groupMemberRemoval>>(null);
   const [pendingPayment, setPendingPayment] = useState<SinglePaymentRequest | null>(null);
   const [pendingVisitDate, setPendingVisitDate] = useState<VisitDateRequest | null>(null);
   const [visitDate, setVisitDate] = useState('');
@@ -136,6 +145,18 @@ function GroupAttendanceContent({
     setVisitDate(request.initialDate || '');
     setSaveError(null);
     setPendingVisitDate(request);
+  };
+  const finishSave = async () => {
+    try {
+      await revalidateRecurringData(refresh);
+    } catch {
+      setSaveError(
+        (previous) => previous || 'Nepavyko atnaujinti lentelės. Įkelkite puslapį iš naujo.',
+      );
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
+    }
   };
   const recordAttendance = async (
     change:
@@ -192,16 +213,7 @@ function GroupAttendanceContent({
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Nepavyko išsaugoti lankymo.');
     } finally {
-      try {
-        await revalidateRecurringData(refresh);
-      } catch {
-        setSaveError(
-          (previous) => previous || 'Nepavyko atnaujinti lentelės. Įkelkite puslapį iš naujo.',
-        );
-      } finally {
-        saveLock.current = false;
-        setSaving(false);
-      }
+      await finishSave();
     }
   };
   const correctAttendance = (change: AttendanceCorrection, name: string) => {
@@ -209,6 +221,36 @@ function GroupAttendanceContent({
       setSaveError(null);
       setPendingRemoval({ change, name });
     } else void recordAttendance(change);
+  };
+  const removeMember = async () => {
+    if (!pendingMember || saveLock.current) return;
+    saveLock.current = true;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const response = await fetch(
+        `/api/admin/recurring/groups/${group.id}/membership?${new URLSearchParams({ site })}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+          body: JSON.stringify(pendingMember.request),
+        },
+      );
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Nepavyko pašalinti dalyvio iš grupės.');
+      setPendingMember(null);
+      notifications.show({
+        color: 'green',
+        title: 'Dalyvis pašalintas iš grupės',
+        message: `${pendingMember.name} · ${group.name}`,
+      });
+    } catch (error) {
+      setSaveError(
+        error instanceof Error ? error.message : 'Nepavyko pašalinti dalyvio iš grupės.',
+      );
+    } finally {
+      await finishSave();
+    }
   };
   const markPaid = async (subscriptionId: string) => {
     if (saveLock.current) return;
@@ -236,16 +278,7 @@ function GroupAttendanceContent({
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : 'Nepavyko patvirtinti apmokėjimo.');
     } finally {
-      try {
-        await revalidateRecurringData(refresh);
-      } catch {
-        setSaveError(
-          (previous) => previous || 'Nepavyko atnaujinti lentelės. Įkelkite puslapį iš naujo.',
-        );
-      } finally {
-        saveLock.current = false;
-        setSaving(false);
-      }
+      await finishSave();
     }
   };
   const columns = data ? registerColumns(data.group, data.occurrences) : [];
@@ -380,6 +413,7 @@ function GroupAttendanceContent({
                 <tbody>
                   {rows.map((row, index) => {
                     const frames = registerPeriodFrames(row, columns);
+                    const removal = groupMemberRemoval(row, group.id);
                     const canViewParticipant =
                       selectableParticipantSubscriptions(row.subscriptions).length > 0;
                     return (
@@ -404,15 +438,33 @@ function GroupAttendanceContent({
                                 'Pagrindinė grupė nenurodyta'}
                             </Text>
                           )}
-                          {row.memberships.map((membership) => (
-                            <GroupMembershipEditor
-                              key={membership.key}
-                              membership={membership}
-                              name={row.name}
-                              groupId={group.id}
-                              site={site}
-                            />
-                          ))}
+                          <Group gap={2}>
+                            {row.memberships.map((membership) => (
+                              <GroupMembershipEditor
+                                key={membership.key}
+                                membership={membership}
+                                name={row.name}
+                                groupId={group.id}
+                                site={site}
+                              />
+                            ))}
+                            {removal && (
+                              <ActionIcon
+                                variant="subtle"
+                                size={28}
+                                color="red"
+                                disabled={saving}
+                                title="Pašalinti iš grupės"
+                                aria-label={`Pašalinti iš grupės: ${row.name}`}
+                                onClick={() => {
+                                  setSaveError(null);
+                                  setPendingMember(removal);
+                                }}
+                              >
+                                <IconTrash size={16} aria-hidden="true" />
+                              </ActionIcon>
+                            )}
+                          </Group>
                         </th>
                         {columns.map((column, columnIndex) => {
                           const reservations = row.cells.get(column.date) || [];
@@ -670,6 +722,52 @@ function GroupAttendanceContent({
             </Button>
           </Group>
         </Stack>
+      </Modal>
+      <Modal
+        opened={Boolean(pendingMember)}
+        onClose={() => !saving && setPendingMember(null)}
+        title="Pašalinti dalyvį iš grupės?"
+        closeOnClickOutside={!saving}
+        closeOnEscape={!saving}
+        withCloseButton={!saving}
+      >
+        {pendingMember && (
+          <Stack>
+            <Stack gap={2}>
+              <Text fw={600}>{pendingMember.name}</Text>
+              {pendingMember.email && (
+                <Text size="sm" c="dimmed">
+                  {pendingMember.email}
+                </Text>
+              )}
+              <Text size="sm">
+                {group.name} · {group.effectiveFrom}
+                {group.effectiveUntil && ` – ${group.effectiveUntil}`}
+              </Text>
+            </Stack>
+            <Text size="sm">
+              Dalyvis dings iš šios grupės sąrašo ir vieta atsilaisvins. Registracijos kitose
+              grupėse nesikeis.
+            </Text>
+            <Stack gap={2}>
+              <Text size="sm">
+                Atšaukiami neapmokėti abonementai · {pendingMember.request.subscriptions.length}
+              </Text>
+              <Text size="sm">
+                Atlaisvinamos rezervacijos · {pendingMember.request.reservationIds.length}
+              </Text>
+            </Stack>
+            {saveError && <Alert color="red">{saveError}</Alert>}
+            <Group justify="flex-end">
+              <Button variant="default" disabled={saving} onClick={() => setPendingMember(null)}>
+                Atšaukti
+              </Button>
+              <Button color="red" loading={saving} onClick={() => void removeMember()}>
+                Pašalinti iš grupės
+              </Button>
+            </Group>
+          </Stack>
+        )}
       </Modal>
       <Modal
         opened={Boolean(selectedParticipant)}

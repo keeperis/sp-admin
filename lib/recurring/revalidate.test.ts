@@ -61,11 +61,15 @@ test('recurring refresh keeps loaded data until all background requests finish',
   assert.deepEqual(cleared, [], 'mounted registers must never receive an empty cache');
 });
 
-test('payment and attendance handlers both preserve the recurring cache during refresh', () => {
+test('payment, attendance and participant removal handlers preserve the recurring cache during refresh', () => {
   const source = readFileSync(
     new URL('../../app/admin/recurring/GroupAttendanceTable.tsx', import.meta.url),
     'utf8',
   );
-  assert.equal(source.match(/await revalidateRecurringData\(refresh\)/g)?.length, 2);
+  assert.match(source, /const finishSave = async [\s\S]*?await revalidateRecurringData\(refresh\)/);
+  for (const action of ['recordAttendance', 'removeMember', 'markPaid']) {
+    const handler = source.split(`const ${action} = async`)[1]?.split('\n  };')[0];
+    assert.match(handler || '', /finally \{\s*await finishSave\(\)/);
+  }
   assert.doesNotMatch(source, /await refresh\(/);
 });
