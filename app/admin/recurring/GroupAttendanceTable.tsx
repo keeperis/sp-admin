@@ -15,7 +15,7 @@ import {
   Title,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconInfoCircle, IconPlus } from '@tabler/icons-react';
+import { IconChevronDown, IconChevronRight, IconInfoCircle, IconPlus } from '@tabler/icons-react';
 import { useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import {
@@ -56,21 +56,57 @@ const fetcher = async (url: string): Promise<AttendanceRegister> => {
   return data;
 };
 
-export function GroupAttendanceTable({
-  site,
-  group,
-  canAdd,
-  onAddParticipant,
-  onViewParticipant,
-  onEnroll,
-}: {
+type GroupAttendanceProps = {
   site: SiteKey;
   group: RegisterGroup & { name: string; durationMin: number };
   canAdd: boolean;
+  collapsible: boolean;
   onAddParticipant: () => void;
   onViewParticipant: (id: string) => Promise<void>;
   onEnroll: (enrollment: ParticipantEnrollment) => void;
-}) {
+};
+
+export function GroupAttendanceTable(props: GroupAttendanceProps) {
+  const { group, collapsible } = props;
+  const [opened, setOpened] = useState(false);
+  const Chevron = opened ? IconChevronDown : IconChevronRight;
+
+  return (
+    <Paper withBorder radius="md" p={{ base: 8, sm: 'md' }} className={styles.group}>
+      {collapsible && (
+        <Group justify="space-between" gap="xs" mb={opened ? 'sm' : 0}>
+          <Title order={5}>
+            <button
+              type="button"
+              className={styles.groupToggle}
+              aria-expanded={opened}
+              onClick={() => setOpened((value) => !value)}
+            >
+              <Chevron size={18} aria-hidden="true" />
+              {group.name}
+            </button>
+          </Title>
+          <Text size="xs" c="dimmed">
+            {group.effectiveUntil
+              ? `${group.effectiveFrom} – ${group.effectiveUntil}`
+              : `Nuo ${group.effectiveFrom}`}
+          </Text>
+        </Group>
+      )}
+      {(!collapsible || opened) && <GroupAttendanceContent {...props} />}
+    </Paper>
+  );
+}
+
+function GroupAttendanceContent({
+  site,
+  group,
+  canAdd,
+  collapsible,
+  onAddParticipant,
+  onViewParticipant,
+  onEnroll,
+}: GroupAttendanceProps) {
   const { data, error, isLoading, mutate } = useSWR<AttendanceRegister>(
     `/api/admin/recurring/groups/${group.id}/attendance?${new URLSearchParams({ site })}`,
     fetcher,
@@ -212,10 +248,10 @@ export function GroupAttendanceTable({
   };
 
   return (
-    <Paper withBorder radius="md" p={{ base: 8, sm: 'md' }} className={styles.group}>
+    <>
       <Stack gap="sm">
-        <Group justify="space-between" align="flex-start">
-          <Title order={5}>{group.name}</Title>
+        <Group justify={collapsible ? 'flex-end' : 'space-between'} align="flex-start">
+          {!collapsible && <Title order={5}>{group.name}</Title>}
           <Group gap="xs">
             {data?.seats && (
               <Badge variant="light" color={fullyAllocated ? 'orange' : 'green'}>
@@ -607,6 +643,6 @@ export function GroupAttendanceTable({
           ))}
         </Stack>
       </Modal>
-    </Paper>
+    </>
   );
 }

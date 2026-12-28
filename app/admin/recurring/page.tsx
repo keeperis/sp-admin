@@ -810,7 +810,7 @@ export default function RecurringAdminPage() {
           key={site}
           site={site}
           programs={recurringPrograms}
-          groups={recurringGroups}
+          groups={groupsConfigData?.groups || []}
           loading={isLoadingPrograms || isLoadingGroupsConfig}
           loadError={programsError?.message || groupsConfigError?.message}
           onViewParticipant={openSubscriptionDetails}

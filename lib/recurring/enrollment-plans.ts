@@ -17,7 +17,11 @@ export function enrollmentPlans(plans: EnrollmentPlan[], kind?: ParticipantEnrol
 }
 
 export function preferredEnrollmentPlan(plans: EnrollmentPlan[], previousPlanId?: string) {
-  return plans.find((plan) => plan.id === previousPlanId) || plans[0];
+  return (
+    plans.find((plan) => plan.id === previousPlanId) ||
+    plans.find((plan) => plan.sessionCount > 1) ||
+    plans[0]
+  );
 }
 
 export function enrollmentPrice(plan: EnrollmentPlan, singleVisitPriceEur?: number | null) {

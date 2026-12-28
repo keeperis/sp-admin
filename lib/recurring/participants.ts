@@ -62,6 +62,21 @@ export function vilniusDate(now = new Date()) {
   return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vilnius' }).format(now);
 }
 
+export function attendanceGroupState(
+  group: { status: string; effectiveUntil: string | null },
+  program: { status: string; visibility: string } | undefined,
+  today: string,
+) {
+  const canAdd = group.status === 'active' && program?.status === 'active';
+  return {
+    canAdd,
+    collapsible:
+      !canAdd ||
+      program?.visibility === 'hidden' ||
+      (group.effectiveUntil !== null && group.effectiveUntil < today),
+  };
+}
+
 export function nextGroupDate(
   weekday: number,
   effectiveFrom: string,

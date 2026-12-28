@@ -9,6 +9,23 @@
   --register-paid-color: #b2f2bb;
 }
 
+.groupToggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.groupToggle:hover {
+  color: var(--mantine-color-anchor);
+}
+
 .capacityNotice {
   padding: 8px 10px;
   border: 1px solid var(--mantine-color-default-border);

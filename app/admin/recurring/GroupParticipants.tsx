@@ -26,11 +26,17 @@ import {
   enrollmentPrice,
   preferredEnrollmentPlan,
 } from '@/lib/recurring/enrollment-plans';
-import { nextGroupDate, type ParticipantEnrollment } from '@/lib/recurring/participants';
+import {
+  attendanceGroupState,
+  nextGroupDate,
+  type ParticipantEnrollment,
+  vilniusDate,
+} from '@/lib/recurring/participants';
+import { revalidateRecurringData } from '@/lib/recurring/revalidate';
 import type { SiteKey } from '@/lib/site';
 import { GroupAttendanceTable } from './GroupAttendanceTable';
 
-type Program = { id: string; nameLt: string; status: string };
+type Program = { id: string; nameLt: string; status: string; visibility: string };
 type ClassGroup = {
   id: string;
   programId: string;
@@ -83,6 +89,7 @@ export function GroupParticipants({
   const [manualSaving, setManualSaving] = useState(false);
   const [manualGroupId, setManualGroupId] = useState<string>();
   const [enrollment, setEnrollment] = useState<ParticipantEnrollment>();
+  const today = vilniusDate();
   const programById = new Map(programs.map((program) => [program.id, program]));
   const sortedGroups = [...groups].sort(
     (a, b) =>
@@ -134,9 +141,7 @@ export function GroupParticipants({
               key={group.id}
               site={site}
               group={group}
-              canAdd={
-                group.status === 'active' && programById.get(group.programId)?.status === 'active'
-              }
+              {...attendanceGroupState(group, programById.get(group.programId), today)}
               onAddParticipant={() => openManual(group.id)}
               onEnroll={(selected) => openManual(group.id, selected)}
               onViewParticipant={onViewParticipant}
@@ -170,10 +175,7 @@ export function GroupParticipants({
             initialDate={enrollment?.date}
             enrollment={enrollment}
             onSavingChange={setManualSaving}
-            onSaved={(id) => {
-              setManualOpened(false);
-              if (!enrollment) void onViewParticipant(id);
-            }}
+            onSaved={() => setManualOpened(false)}
           />
         )}
       </Modal>
@@ -200,7 +202,7 @@ function ManualParticipantForm({
   initialDate?: string;
   enrollment?: ParticipantEnrollment;
   onSavingChange: (saving: boolean) => void;
-  onSaved: (id: string, groupId: string) => void;
+  onSaved: () => void;
 }) {
   const { mutate } = useSWRConfig();
   const firstGroup = groups.find(
@@ -252,19 +254,15 @@ function ManualParticipantForm({
   );
   const availablePlans = enrollmentPlans(plans.data?.plans || [], enrollment?.kind);
   const plan = availablePlans.find((item) => item.id === form.values.planId);
+  const defaultPlan = preferredEnrollmentPlan(availablePlans, enrollment?.subscription.planId);
   const setValues = form.setValues;
   useEffect(() => {
-    if (!enrollment || !group || form.values.planId) return;
-    const selected = preferredEnrollmentPlan(
-      enrollmentPlans(plans.data?.plans || [], enrollment.kind),
-      enrollment.subscription.planId,
-    );
-    if (selected)
-      setValues({
-        planId: selected.id,
-        priceEur: enrollmentPrice(selected, group.singleVisitPriceEur),
-      });
-  }, [enrollment, group, plans.data, form.values.planId, setValues]);
+    if (!group || !defaultPlan || form.values.planId) return;
+    setValues({
+      planId: defaultPlan.id,
+      priceEur: enrollmentPrice(defaultPlan, group.singleVisitPriceEur),
+    });
+  }, [defaultPlan, group, form.values.planId, setValues]);
 
   const submit = form.onSubmit(async (values) => {
     if (submitting.current || !plan || !group) return;
@@ -297,9 +295,8 @@ function ManualParticipantForm({
           : 'Dalyvis pridėtas. Abonementas ir užsiėmimų rezervacijos sukurtos.',
         color: 'green',
       });
-      // Refresh every visible recurring view, including the parent summary and roster.
-      void mutate((key) => typeof key === 'string' && key.startsWith('/api/admin/recurring/'));
-      onSaved(result.subscription.id, values.defaultGroupId);
+      void revalidateRecurringData(mutate);
+      onSaved();
     } catch (nextError) {
       setError(nextError instanceof Error ? nextError.message : 'Nepavyko pridėti dalyvio.');
     } finally {
@@ -385,6 +382,7 @@ function ManualParticipantForm({
         <Select
           label={enrollment?.kind === 'single_visit' ? 'Apsilankymo planas' : 'Abonemento planas'}
           required
+          allowDeselect={false}
           disabled={saving || !group || plans.isLoading}
           placeholder={plans.isLoading ? 'Kraunama…' : 'Pasirinkite planą'}
           data={availablePlans.map((item) => ({

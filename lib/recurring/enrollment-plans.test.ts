@@ -23,6 +23,13 @@ test('manual admin enrollment offers single visits without requiring public grou
   assert.deepEqual(enrollmentPlans([plans[2]]), [plans[2]]);
   assert.deepEqual(enrollmentPlans([plans[2]], 'pass'), []);
 });
+test('new participants default to a pass even when single visits are listed first', () => {
+  const [four, eight, one] = plans;
+  assert.equal(preferredEnrollmentPlan([one, four, eight]), four);
+  assert.equal(preferredEnrollmentPlan([one, eight]), eight);
+  assert.equal(preferredEnrollmentPlan([one]), one);
+  assert.equal(preferredEnrollmentPlan([]), undefined);
+});
 test('renewals default to previous active plan, or the first available plan', () => {
   const passes = enrollmentPlans(plans, 'pass');
   assert.equal(preferredEnrollmentPlan(passes, 'eight')?.id, 'eight');
