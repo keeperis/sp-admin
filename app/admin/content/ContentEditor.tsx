@@ -798,11 +798,16 @@ export default function ContentEditor({
             )}
             {ceramics && (
               <>
-                <Divider label="Studijos žmonės ir galerija" />
+                <Divider label="Studijos istorija, žmonės ir galerija" />
                 {(
                   [
+                    'historyTitle',
+                    'historyText',
+                    'historyLink',
                     'peopleTitle',
+                    'peopleIntroText',
                     'peopleText',
+                    'peopleInvitation',
                     'peopleLink',
                     'galleryTitle',
                     'galleryText',
@@ -811,8 +816,13 @@ export default function ContentEditor({
                   field(
                     `studio.${property}`,
                     {
+                      historyTitle: 'Studijos istorijos antraštė',
+                      historyText: 'Studijos istorijos tekstas',
+                      historyLink: 'Nuorodos į „Apie mus“ tekstas',
                       peopleTitle: 'Žmonių skyriaus antraštė',
-                      peopleText: 'Žmonių skyriaus aprašymas',
+                      peopleIntroText: 'Tekstas prieš mokytojų nuotraukas',
+                      peopleText: 'Tekstas po mokytojų nuotraukomis',
+                      peopleInvitation: 'Kvietimas skilties pabaigoje',
                       peopleLink: 'Nuorodos į studijos žmones tekstas',
                       galleryTitle: 'Galerijos antraštė',
                       galleryText: 'Galerijos aprašymas',

@@ -53,8 +53,13 @@ export const presentationSchema = z.object({
     private: comparisonSchema,
   }),
   studio: z.object({
+    historyTitle: localizedTextSchema,
+    historyText: localizedTextSchema,
+    historyLink: localizedTextSchema,
     peopleTitle: localizedTextSchema,
+    peopleIntroText: localizedTextSchema,
     peopleText: localizedTextSchema,
+    peopleInvitation: localizedTextSchema,
     peopleLink: localizedTextSchema,
     galleryTitle: localizedTextSchema,
     galleryText: localizedTextSchema,
@@ -111,7 +116,7 @@ export function buildDefaultEditorialContent(site: string = 'ceramics'): {
         workshops: {
           title: text(yoga ? 'Atrask jogą' : 'Atrask keramiką', yoga ? 'Try yoga' : 'Try ceramics'),
           detail: text(
-            yoga ? 'Vieno apsilankymo praktikos' : 'Vieno apsilankymo dirbtuvės',
+            yoga ? 'Vieno apsilankymo praktikos' : 'Kūrybinės dirbtuvės',
             yoga ? 'Single-visit classes' : 'Single-visit workshops',
           ),
         },
@@ -165,7 +170,7 @@ export function buildDefaultEditorialContent(site: string = 'ceramics'): {
       comparison: {
         workshops: {
           title: text(
-            yoga ? 'Vienkartinės praktikos' : 'Vienkartinės dirbtuvės',
+            yoga ? 'Vienkartinės praktikos' : 'Kūrybinės dirbtuvės',
             yoga ? 'Single classes' : 'One-time workshops',
           ),
           audience: text(
@@ -173,7 +178,7 @@ export function buildDefaultEditorialContent(site: string = 'ceramics'): {
             yoga ? 'For those who want to try yoga.' : 'For those who want to try ceramics.',
           ),
           format: text(
-            yoga ? 'Vienkartinė praktika.' : 'Vienkartinės teminės dirbtuvės.',
+            yoga ? 'Vienkartinė praktika.' : 'Teminės kūrybinės dirbtuvės.',
             yoga ? 'A single practice.' : 'A one-time themed workshop.',
           ),
           duration: text('', ''),
@@ -216,10 +221,14 @@ export function buildDefaultEditorialContent(site: string = 'ceramics'): {
         },
       },
       studio: {
+        historyTitle: text('Mūsų istorija', 'Our story'),
+        historyText: text('', ''),
+        historyLink: text('', ''),
         peopleTitle: text(
-          yoga ? 'Praktikuokite kartu' : 'Lipdykite kartu',
-          yoga ? 'Practise with us' : 'Create with us',
+          yoga ? 'Praktikuokite kartu' : 'Lipdykime kartu',
+          yoga ? 'Practise with us' : 'Let’s create together',
         ),
+        peopleIntroText: text('', ''),
         peopleText: text(
           yoga
             ? 'Mokytojai, su kuriais susitiksite studijoje.'
@@ -228,18 +237,15 @@ export function buildDefaultEditorialContent(site: string = 'ceramics'): {
             ? 'The teachers you can meet at the studio.'
             : 'The teachers you can meet at the ceramics table.',
         ),
+        peopleInvitation: text('', ''),
         peopleLink: text('Pasirinkti mokytoją ir grupės laiką', 'Find a teacher and a class time'),
         galleryTitle: text(
           yoga ? 'Studijos akimirkos' : 'Molio akimirkos',
           yoga ? 'Studio moments' : 'Moments in clay',
         ),
         galleryText: text(
-          yoga
-            ? 'Akimirkos iš mūsų studijos.'
-            : 'Rankos, molis ir daiktai, kuriuose pasilieka prisilietimas. Akimirkos iš mūsų studijos.',
-          yoga
-            ? 'Moments from our studio.'
-            : 'Hands, clay and pieces that hold the trace of a touch. Moments from our studio.',
+          yoga ? 'Akimirkos iš mūsų studijos.' : '',
+          yoga ? 'Moments from our studio.' : '',
         ),
         photos: yoga
           ? []

@@ -20,11 +20,11 @@ export const lt = {
     ],
   },
   oneTimeWorkshops: {
-    title: 'Vieno apsilankymo dirbtuvės',
+    title: 'Kūrybinės dirbtuvės',
     intro: 'Gal jau seniai svajojai prisiliesti prie molio? Nuobodžiauji ir ieškai būdo, kaip įdomiai praleisti vakarą? Pasiilgai naujų patirčių?',
     offerIntro: 'Turime pasiūlymą Tau:',
     paragraph1:
-      'Kviečiame prisijungti į temines, vienkartines dirbtuves. Jos puikiai tinka niekada nelipdžiusiems arba norintiems išgirsti bei išbandyti vienos nuoseklios technikos lipdymą.',
+      'Kviečiame į temines kūrybines dirbtuves. Jos puikiai tinka niekada nelipdžiusiems arba norintiems išgirsti bei išbandyti vienos nuoseklios technikos lipdymą.',
     whatWeMakePrefix: 'Šių dirbtuvių metu tematiškai lipdome:',
     whatWeMakeItems: 'puodelius, dubenėlius, lėkštes, vazas, dubenis',
     paragraph2:
@@ -67,7 +67,7 @@ export const lt = {
   },
   quickChoice: {
     oneTime: {
-      title: 'Vienkartiniai užsiėmimai',
+      title: 'Kūrybinės dirbtuvės',
       description: 'Išbandyk keramiką vieno užsiėmimo metu',
     },
     ongoing: {
