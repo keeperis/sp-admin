@@ -241,8 +241,10 @@ function GroupAttendanceContent({
       setPendingMember(null);
       notifications.show({
         color: 'green',
-        title: 'Dalyvis pašalintas iš grupės',
-        message: `${pendingMember.name} · ${group.name}`,
+        title: pendingMember.groups
+          ? 'Dalyvis pašalintas iš abiejų grupių'
+          : 'Dalyvis pašalintas iš grupės',
+        message: `${pendingMember.name} · ${pendingMember.groups?.map((item) => item.name).join(' · ') ?? group.name}`,
       });
     } catch (error) {
       setSaveError(
@@ -414,6 +416,9 @@ function GroupAttendanceContent({
                   {rows.map((row, index) => {
                     const frames = registerPeriodFrames(row, columns);
                     const removal = groupMemberRemoval(row, group.id);
+                    const removeLabel = removal?.groups
+                      ? 'Pašalinti iš abiejų grupių'
+                      : 'Pašalinti iš grupės';
                     const canViewParticipant =
                       selectableParticipantSubscriptions(row.subscriptions).length > 0;
                     return (
@@ -454,8 +459,8 @@ function GroupAttendanceContent({
                                 size={28}
                                 color="red"
                                 disabled={saving}
-                                title="Pašalinti iš grupės"
-                                aria-label={`Pašalinti iš grupės: ${row.name}`}
+                                title={removeLabel}
+                                aria-label={`${removeLabel}: ${row.name}`}
                                 onClick={() => {
                                   setSaveError(null);
                                   setPendingMember(removal);
@@ -726,13 +731,17 @@ function GroupAttendanceContent({
       <Modal
         opened={Boolean(pendingMember)}
         onClose={() => !saving && setPendingMember(null)}
-        title="Pašalinti dalyvį iš grupės?"
+        title={
+          pendingMember?.groups
+            ? 'Pašalinti dalyvį iš abiejų grupių?'
+            : 'Pašalinti dalyvį iš grupės?'
+        }
         closeOnClickOutside={!saving}
         closeOnEscape={!saving}
         withCloseButton={!saving}
       >
         {pendingMember && (
-          <Stack>
+          <Stack gap="sm" style={{ overflowWrap: 'anywhere' }}>
             <Stack gap={2}>
               <Text fw={600}>{pendingMember.name}</Text>
               {pendingMember.email && (
@@ -740,14 +749,23 @@ function GroupAttendanceContent({
                   {pendingMember.email}
                 </Text>
               )}
-              <Text size="sm">
-                {group.name} · {group.effectiveFrom}
-                {group.effectiveUntil && ` – ${group.effectiveUntil}`}
-              </Text>
+              {pendingMember.groups ? (
+                pendingMember.groups.map((item) => (
+                  <Text key={item.id} size="sm">
+                    {item.name} · Rezervacijų: {item.reservationCount}
+                  </Text>
+                ))
+              ) : (
+                <Text size="sm">
+                  {group.name} · {group.effectiveFrom}
+                  {group.effectiveUntil && ` – ${group.effectiveUntil}`}
+                </Text>
+              )}
             </Stack>
             <Text size="sm">
-              Dalyvis dings iš šios grupės sąrašo ir vieta atsilaisvins. Registracijos kitose
-              grupėse nesikeis.
+              {pendingMember.groups
+                ? 'Dalyvis bus pašalintas iš abiejų grupių sąrašų. Kiekvienoje grupėje atsilaisvins po vieną vietą. Visi šių grupių bendro abonemento periodai bus atšaukti.'
+                : 'Dalyvis dings iš šios grupės sąrašo ir vieta atsilaisvins. Registracijos kitose grupėse nesikeis.'}
             </Text>
             <Stack gap={2}>
               <Text size="sm">
@@ -763,7 +781,7 @@ function GroupAttendanceContent({
                 Atšaukti
               </Button>
               <Button color="red" loading={saving} onClick={() => void removeMember()}>
-                Pašalinti iš grupės
+                {pendingMember.groups ? 'Pašalinti iš abiejų grupių' : 'Pašalinti iš grupės'}
               </Button>
             </Group>
           </Stack>

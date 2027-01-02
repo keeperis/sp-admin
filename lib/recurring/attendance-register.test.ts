@@ -584,3 +584,118 @@ test('removing a mistaken participant snapshots all periods and only their own s
     assert.equal(groupMemberRemoval(target, group.id), null);
   }
 });
+
+const removalVersion = '2027-01-02T10:00:00.000Z';
+const sharedPeriod = (id: string, reversed = false) => {
+  const pair = [
+    { id: 'group', name: 'Pirmadienis', reservationIds: [`${id}-a`, `${id}-b`] },
+    { id: 'other', name: 'Trečiadienis', reservationIds: [`${id}-c`, `${id}-d`] },
+  ];
+  if (reversed) pair.reverse();
+  return member(id, {
+    defaultGroupId: pair[0].id,
+    additionalGroupId: pair[1].id,
+    canRemoveFromGroup: true,
+    paymentStatus: 'pending',
+    purchaseChannel: 'admin',
+    updatedAt: removalVersion,
+    removalGroups: pair,
+  });
+};
+
+test('removing from either roster covers both groups and reversed renewals for one person', () => {
+  const periods = [sharedPeriod('first'), sharedPeriod('renewal', true)];
+  const otherPerson = { ...sharedPeriod('unrelated'), customerName: 'Kitas Dalyvis' };
+  const subscriptions = [...periods, otherPerson];
+  for (const id of ['group', 'other']) {
+    const reservations = subscriptions.flatMap((pass) =>
+      pass
+        .removalGroups!.find((item) => item.id === id)!
+        .reservationIds.map((visitId) => reservation(pass.id, { id: visitId })),
+    );
+    const rows = registerRows(data({ group: { ...group, id }, subscriptions, reservations }));
+    const row = rows.find((item) => item.name === periods[0].customerName)!;
+    const removal = groupMemberRemoval(row, id);
+    assert.deepEqual(removal?.groups, [
+      { id: 'group', name: 'Pirmadienis', reservationCount: 4 },
+      { id: 'other', name: 'Trečiadienis', reservationCount: 4 },
+    ]);
+    assert.deepEqual(removal?.request, {
+      action: 'remove',
+      groupIds: ['group', 'other'],
+      subscriptions: periods.map((pass) => ({ id: pass.id, updatedAt: removalVersion })),
+      reservationIds: [
+        'first-a',
+        'first-b',
+        'first-c',
+        'first-d',
+        'renewal-a',
+        'renewal-b',
+        'renewal-c',
+        'renewal-d',
+      ],
+    });
+  }
+});
+
+test('shared removal rejects stale, ambiguous, protected and incomplete snapshots', () => {
+  const pass = sharedPeriod('first');
+  const [local, partner] = pass.removalGroups!;
+  const visits = local.reservationIds.map((id) => reservation(pass.id, { id }));
+  const [row] = registerRows(data({ subscriptions: [pass], reservations: visits }));
+  assert.ok(groupMemberRemoval(row, group.id));
+  const invalid: Partial<ParticipantSubscription>[] = [
+    { canRemoveFromGroup: false },
+    { updatedAt: undefined },
+    { paymentStatus: 'paid' },
+    { paidAt: removalVersion },
+    { purchaseChannel: 'corporate_wallet' },
+    { remainingSessions: 3 },
+    { additionalGroupId: undefined },
+    { additionalGroupId: group.id },
+    { removalGroups: undefined },
+    { removalGroups: [local] },
+    { removalGroups: [local, local] },
+    { removalGroups: [local, partner, partner] },
+    { removalGroups: [local, { ...partner, id: 'third' }] },
+    { removalGroups: [local, { ...partner, name: ' ' }] },
+    { removalGroups: [local, { ...partner, reservationIds: local.reservationIds }] },
+    { removalGroups: [{ ...local, reservationIds: ['first-a'] }, partner] },
+    { removalGroups: [{ ...local, reservationIds: ['first-a', 'stale'] }, partner] },
+  ];
+  for (const change of invalid) {
+    assert.equal(
+      groupMemberRemoval({ ...row, subscriptions: [{ ...pass, ...change }] }, group.id),
+      null,
+    );
+  }
+  for (const extra of [
+    pass,
+    member('single', { canRemoveFromGroup: true, updatedAt: removalVersion }),
+    { ...sharedPeriod('renewal'), additionalGroupId: 'third' },
+  ]) {
+    assert.equal(groupMemberRemoval({ ...row, subscriptions: [pass, extra] }, group.id), null);
+  }
+  for (const change of [
+    { status: 'attended' },
+    { status: 'no_show' },
+    { reservationType: 'makeup' },
+    { subscriptionId: 'unrelated' },
+    { id: 'first-b' },
+  ]) {
+    const cells = new Map([[occurrence.date, [{ ...visits[0], ...change }, visits[1]]]]);
+    assert.equal(groupMemberRemoval({ ...row, cells }, group.id), null);
+  }
+});
+
+test('a shared removal cannot swap visible reservations between periods of the same person', () => {
+  const subscriptions = [sharedPeriod('first'), sharedPeriod('renewal', true)];
+  const reservations = [
+    reservation('first', { id: 'renewal-a' }),
+    reservation('first', { id: 'first-b' }),
+    reservation('renewal', { id: 'first-a' }),
+    reservation('renewal', { id: 'renewal-b' }),
+  ];
+  const [row] = registerRows(data({ subscriptions, reservations }));
+  assert.equal(groupMemberRemoval(row, group.id), null);
+});

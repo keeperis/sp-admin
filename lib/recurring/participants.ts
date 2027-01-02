@@ -16,6 +16,7 @@ export type ParticipantSubscription = {
   paymentStatus?: string;
   canMarkPaid?: boolean;
   canRemoveFromGroup?: boolean;
+  removalGroups?: { id: string; name: string; reservationIds: string[] }[];
   updatedAt?: string;
   paidAt?: string | null;
 };

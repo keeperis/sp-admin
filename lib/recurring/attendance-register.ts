@@ -322,28 +322,91 @@ export function registerMonths(columns: RegisterColumn[]) {
 // this row. The server verifies it again under the seat and schedule locks.
 export function groupMemberRemoval(row: RegisterRow, groupId: string) {
   if (row.guest || !row.subscriptions.length) return null;
+  const first = row.subscriptions[0];
+  const shared = Boolean(first.additionalGroupId);
+  const groupIds = [first.defaultGroupId];
+  if (first.additionalGroupId) groupIds.push(first.additionalGroupId);
+  if (!groupIds.includes(groupId) || first.defaultGroupId === first.additionalGroupId) return null;
+
   const subscriptions: { id: string; updatedAt: string }[] = [];
+  const passIds = new Set(row.subscriptions.map((pass) => pass.id));
+  if (passIds.size !== row.subscriptions.length) return null;
+  const localVisits = new Map<string, string>();
+  const reservationIds = new Set<string>();
+  const groups = new Map<string, { id: string; name: string; reservationCount: number }>();
+  for (const visits of row.cells.values()) {
+    for (const visit of visits) {
+      if (
+        visit.status !== 'scheduled' ||
+        visit.reservationType !== 'default' ||
+        visit.coverage === 'uncovered' ||
+        !passIds.has(visit.subscriptionId) ||
+        !visit.id ||
+        localVisits.has(visit.id)
+      )
+        return null;
+      localVisits.set(visit.id, visit.subscriptionId);
+    }
+  }
+
   for (const pass of row.subscriptions) {
     if (
       !pass.canRemoveFromGroup ||
       !pass.updatedAt ||
-      pass.defaultGroupId !== groupId ||
-      pass.additionalGroupId
+      pass.paidAt ||
+      (pass.purchaseChannel && pass.purchaseChannel !== 'admin') ||
+      (pass.paymentStatus && pass.paymentStatus !== 'pending') ||
+      pass.remainingSessions !== pass.totalSessions ||
+      !pass.id ||
+      !pass.defaultGroupId ||
+      !groupIds.includes(pass.defaultGroupId) ||
+      (!shared && pass.removalGroups?.length) ||
+      Boolean(pass.additionalGroupId) !== shared
     )
       return null;
     subscriptions.push({ id: pass.id, updatedAt: pass.updatedAt });
-  }
-  const reservationIds: string[] = [];
-  for (const visits of row.cells.values()) {
-    for (const visit of visits) {
-      if (visit.status !== 'scheduled' || visit.reservationType !== 'default') return null;
-      reservationIds.push(visit.id);
+    if (!shared) continue;
+
+    // A renewal may reverse the two groups. Never combine unrelated periods.
+    if (
+      !pass.additionalGroupId ||
+      pass.defaultGroupId === pass.additionalGroupId ||
+      !groupIds.includes(pass.additionalGroupId) ||
+      !Array.isArray(pass.removalGroups) ||
+      pass.removalGroups.length !== 2
+    )
+      return null;
+    for (const id of groupIds) {
+      const snapshot = pass.removalGroups.find((group) => group.id === id);
+      if (!snapshot?.name?.trim() || !Array.isArray(snapshot.reservationIds)) return null;
+      const previous = groups.get(id);
+      if (previous && previous.name !== snapshot.name) return null;
+      for (const reservationId of snapshot.reservationIds) {
+        if (!reservationId || reservationIds.has(reservationId)) return null;
+        if (id === groupId) {
+          if (localVisits.get(reservationId) !== pass.id) return null;
+          localVisits.delete(reservationId);
+        }
+        reservationIds.add(reservationId);
+      }
+      groups.set(id, {
+        id,
+        name: snapshot.name,
+        reservationCount: (previous?.reservationCount ?? 0) + snapshot.reservationIds.length,
+      });
     }
   }
+  if (shared && localVisits.size > 0) return null;
   return {
     name: row.name,
     email: row.email,
-    request: { action: 'remove' as const, subscriptions, reservationIds },
+    groups: shared ? [...groups.values()] : null,
+    request: {
+      action: 'remove' as const,
+      subscriptions,
+      reservationIds: shared ? [...reservationIds] : [...localVisits.keys()],
+      ...(shared ? { groupIds } : {}),
+    },
   };
 }
 
