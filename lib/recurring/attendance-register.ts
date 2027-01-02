@@ -119,7 +119,9 @@ export const REGISTER_WEEKDAYS = [
 ];
 
 export function homeGroupLabels(row: RegisterRow, data: AttendanceRegister) {
-  const ids = new Set(row.subscriptions.map((subscription) => subscription.defaultGroupId));
+  const ids = new Set(
+    row.subscriptions.flatMap((pass) => [pass.defaultGroupId, pass.additionalGroupId]),
+  );
   return [
     ...new Set(
       (data.homeGroups || [])
@@ -322,7 +324,13 @@ export function groupMemberRemoval(row: RegisterRow, groupId: string) {
   if (row.guest || !row.subscriptions.length) return null;
   const subscriptions: { id: string; updatedAt: string }[] = [];
   for (const pass of row.subscriptions) {
-    if (!pass.canRemoveFromGroup || !pass.updatedAt || pass.defaultGroupId !== groupId) return null;
+    if (
+      !pass.canRemoveFromGroup ||
+      !pass.updatedAt ||
+      pass.defaultGroupId !== groupId ||
+      pass.additionalGroupId
+    )
+      return null;
     subscriptions.push({ id: pass.id, updatedAt: pass.updatedAt });
   }
   const reservationIds: string[] = [];
@@ -365,7 +373,12 @@ export function registerRows(data: AttendanceRegister, today = vilniusDate()) {
       rows.set(key, row);
     }
     row.subscriptions.push(subscription);
-    if (subscription.defaultGroupId === data.group.id) row.guest = false;
+    if (
+      subscription.defaultGroupId === data.group.id ||
+      subscription.additionalGroupId === data.group.id
+    ) {
+      row.guest = false;
+    }
     rowBySubscription.set(subscription.id, row);
   }
   const occurrenceById = new Map(data.occurrences.map((item) => [item.id, item]));

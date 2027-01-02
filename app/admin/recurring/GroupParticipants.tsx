@@ -21,10 +21,12 @@ import { IconRefresh } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
 import {
+  additionalGroupSelection,
   type EnrollmentPlan,
   enrollmentPlans,
   enrollmentPrice,
   preferredEnrollmentPlan,
+  previousPartnerGroup,
 } from '@/lib/recurring/enrollment-plans';
 import {
   attendanceGroupState,
@@ -34,6 +36,7 @@ import {
 } from '@/lib/recurring/participants';
 import { revalidateRecurringData } from '@/lib/recurring/revalidate';
 import type { SiteKey } from '@/lib/site';
+import { AdditionalGroupSelect } from './AdditionalGroupSelect';
 import { GroupAttendanceTable } from './GroupAttendanceTable';
 
 type Program = { id: string; nameLt: string; status: string; visibility: string };
@@ -209,6 +212,9 @@ function ManualParticipantForm({
     (group) => group.id === initialGroupId && group.status === 'active',
   );
   const [saving, setSaving] = useState(false);
+  const [partnerId, setPartnerId] = useState(() =>
+    previousPartnerGroup(initialGroupId, enrollment?.subscription),
+  );
   const submitting = useRef(false);
   const [error, setError] = useState('');
   const form = useForm({
@@ -254,6 +260,13 @@ function ManualParticipantForm({
   );
   const availablePlans = enrollmentPlans(plans.data?.plans || [], enrollment?.kind);
   const plan = availablePlans.find((item) => item.id === form.values.planId);
+  const secondGroup = additionalGroupSelection(
+    plan,
+    groups,
+    form.values.defaultGroupId,
+    form.values.startDate,
+    partnerId,
+  );
   const defaultPlan = preferredEnrollmentPlan(availablePlans, enrollment?.subscription.planId);
   const setValues = form.setValues;
   useEffect(() => {
@@ -265,7 +278,7 @@ function ManualParticipantForm({
   }, [defaultPlan, group, form.values.planId, setValues]);
 
   const submit = form.onSubmit(async (values) => {
-    if (submitting.current || !plan || !group) return;
+    if (submitting.current || !plan || !group || (secondGroup && !secondGroup.value)) return;
     submitting.current = true;
     setSaving(true);
     onSavingChange(true);
@@ -276,6 +289,7 @@ function ManualParticipantForm({
         headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
         body: JSON.stringify({
           ...values,
+          ...(secondGroup?.value ? { additionalGroupId: secondGroup.value } : {}),
           customerName: values.customerName.trim(),
           customerEmail: values.customerEmail.trim().toLowerCase(),
           customerPhone: values.customerPhone.trim(),
@@ -343,15 +357,16 @@ function ManualParticipantForm({
             .filter((item) => item.status === 'active')
             .map((item) => ({ value: item.id, label: item.nameLt }))}
           {...form.getInputProps('programId')}
-          onChange={(value) =>
+          onChange={(value) => {
+            setPartnerId(null);
             form.setValues({
               programId: value || '',
               defaultGroupId: '',
               planId: '',
               startDate: '',
               priceEur: '',
-            })
-          }
+            });
+          }}
         />
         <Select
           label="Dalyvio grupė"
@@ -363,6 +378,7 @@ function ManualParticipantForm({
           {...form.getInputProps('defaultGroupId')}
           onChange={(value) => {
             const nextGroup = groups.find((item) => item.id === value);
+            setPartnerId(null);
             form.setValues({
               defaultGroupId: value || '',
               planId: '',
@@ -401,6 +417,11 @@ function ManualParticipantForm({
         {group && !plans.isLoading && !plans.error && availablePlans.length === 0 && (
           <Text c="dimmed">Šiai grupei aktyvių planų nėra.</Text>
         )}
+        <AdditionalGroupSelect
+          selection={secondGroup}
+          disabled={saving || !group}
+          onChange={setPartnerId}
+        />
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <TextInput
             type="date"
@@ -449,7 +470,13 @@ function ManualParticipantForm({
           autoComplete="tel"
           {...form.getInputProps('customerPhone')}
         />
-        <Button type="submit" loading={saving} disabled={!plan || !group || Boolean(plans.error)}>
+        <Button
+          type="submit"
+          loading={saving}
+          disabled={
+            !plan || !group || Boolean(plans.error) || Boolean(secondGroup && !secondGroup.value)
+          }
+        >
           {enrollment
             ? enrollment.kind === 'single_visit'
               ? 'Užregistruoti vieną apsilankymą'

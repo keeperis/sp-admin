@@ -18,7 +18,8 @@ test('recurring refresh keeps loaded data until all background requests finish',
   const keys = [
     '/api/admin/recurring/programs?site=ceramics',
     '/api/admin/recurring/groups?site=ceramics',
-    '/api/admin/recurring/groups/test/attendance?site=ceramics',
+    '/api/admin/recurring/groups/primary/attendance?site=ceramics',
+    '/api/admin/recurring/groups/additional/attendance?site=ceramics',
   ];
   const unrelated = '/api/admin/workshops';
   const previousData = { version: 1 };

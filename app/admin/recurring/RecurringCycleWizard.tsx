@@ -33,7 +33,8 @@ import {
   IconSparkles,
   IconTrash,
 } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { cyclePlanIssue, type PlanIssue, planGroupDescription } from '@/lib/recurring/cycle-plans';
 import {
   emptyStructuredDescription,
   type StructuredDescription,
@@ -307,6 +308,31 @@ export function RecurringCycleWizard({
   const [publish, setPublish] = useState(true);
   const [groups, setGroups] = useState<GroupDraft[]>([newGroup()]);
   const [plans, setPlans] = useState<PlanDraft[]>([newPlan()]);
+  const plansRoot = useRef<HTMLDivElement>(null);
+  const [planIssue, setPlanIssue] = useState<PlanIssue | null>(null);
+  const [planTarget, setPlanTarget] = useState<{ key: number; field?: PlanIssue['field'] } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (!opened || activeStep !== 2 || !planTarget) return;
+    const card = plansRoot.current?.querySelector<HTMLElement>(
+      `[data-plan-key="${planTarget.key}"]`,
+    );
+    const input = card?.querySelector<HTMLInputElement>(
+      `input[data-plan-field="${planTarget.field ?? 'code'}"]`,
+    );
+    input?.focus({ preventScroll: true });
+    if (planTarget.field) input?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    else card?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    setPlanTarget(null);
+  }, [activeStep, opened, planTarget]);
+
+  const addPlan = () => {
+    const plan = newPlan({ code: '' });
+    setPlans((current) => [...current, plan]);
+    setPlanTarget({ key: plan.key });
+  };
   const [isParsingDescription, setIsParsingDescription] = useState(false);
   const [isTranslatingDescription, setIsTranslatingDescription] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -331,6 +357,8 @@ export function RecurringCycleWizard({
     setPublish(true);
     setGroups([newGroup()]);
     setPlans([newPlan()]);
+    setPlanIssue(null);
+    setPlanTarget(null);
     setIsParsingDescription(false);
     setIsTranslatingDescription(false);
     setIsSaving(false);
@@ -442,6 +470,7 @@ export function RecurringCycleWizard({
   };
 
   const updatePlan = (key: number, patch: Partial<PlanDraft>) => {
+    if (planIssue && plans[planIssue.index]?.key === key) setPlanIssue(null);
     setPlans((current) => current.map((plan) => (plan.key === key ? { ...plan, ...patch } : plan)));
   };
 
@@ -462,6 +491,7 @@ export function RecurringCycleWizard({
     ) {
       return;
     }
+    setPlanIssue(null);
     setPlans((current) => current.filter((item) => item.key !== plan.key));
   };
 
@@ -680,27 +710,12 @@ export function RecurringCycleWizard({
     }
 
     if (step === 2) {
-      const invalid = plans.find(
-        (plan) =>
-          !/^[A-Za-z0-9_-]{1,50}$/.test(plan.code) ||
-          !plan.nameLt.trim() ||
-          !plan.nameEn.trim() ||
-          typeof plan.priceEur !== 'number' ||
-          plan.priceEur < 0 ||
-          typeof plan.sessionCount !== 'number' ||
-          plan.sessionCount <= 0 ||
-          typeof plan.validityDays !== 'number' ||
-          plan.validityDays <= 0 ||
-          typeof plan.makeupLimit !== 'number' ||
-          plan.makeupLimit < 0 ||
-          plan.makeupLimit > plan.sessionCount ||
-          plan.sessionCount > Math.floor((plan.validityDays - 1) / 7) + 1,
-      );
-      if (invalid) {
-        return 'Patikrinkite planą: kainą, užsiėmimų skaičių, galiojimą ir perkėlimų limitą';
+      const issue = cyclePlanIssue(plans, groups.length);
+      setPlanIssue(issue);
+      if (issue) {
+        setPlanTarget({ key: plans[issue.index].key, field: issue.field });
+        return `Planas ${issue.index + 1}. ${issue.message}`;
       }
-      const codes = plans.map((plan) => plan.code.trim().toUpperCase());
-      if (new Set(codes).size !== codes.length) return 'Planų kodai turi būti skirtingi';
     }
 
     return null;
@@ -1136,7 +1151,7 @@ export function RecurringCycleWizard({
           </Stepper.Step>
 
           <Stepper.Step label="Planai">
-            <Stack gap="md" mt="lg">
+            <Stack ref={plansRoot} gap="md" mt="lg">
               <Group justify="space-between">
                 <div>
                   <Title order={4}>Abonemento planai</Title>
@@ -1147,14 +1162,21 @@ export function RecurringCycleWizard({
                 <Button
                   variant="light"
                   leftSection={<IconPlus size={16} />}
-                  onClick={() => setPlans((current) => [...current, newPlan({ code: '' })])}
+                  onClick={addPlan}
+                  disabled={plans.length >= 20}
                 >
                   Pridėti planą
                 </Button>
               </Group>
 
               {plans.map((plan, index) => (
-                <Card key={plan.key} withBorder padding="md">
+                <Card
+                  key={plan.key}
+                  data-plan-key={plan.key}
+                  style={{ scrollMarginTop: '4.5rem' }}
+                  withBorder
+                  padding="md"
+                >
                   <Stack gap="md">
                     <Group justify="space-between">
                       <Text fw={700}>Planas {index + 1}</Text>
@@ -1173,6 +1195,12 @@ export function RecurringCycleWizard({
                         label="Plano kodas"
                         description="Raidės, skaičiai, _ arba -"
                         required
+                        data-plan-field="code"
+                        error={
+                          planIssue?.index === index && planIssue.field === 'code'
+                            ? planIssue.message
+                            : undefined
+                        }
                         value={plan.code}
                         onChange={(event) =>
                           updatePlan(plan.key, {
@@ -1185,6 +1213,12 @@ export function RecurringCycleWizard({
                       <TextInput
                         label="Pavadinimas lietuviškai"
                         required
+                        data-plan-field="nameLt"
+                        error={
+                          planIssue?.index === index && planIssue.field === 'nameLt'
+                            ? planIssue.message
+                            : undefined
+                        }
                         value={plan.nameLt}
                         onChange={(event) =>
                           updatePlan(plan.key, { nameLt: event.currentTarget.value })
@@ -1193,6 +1227,12 @@ export function RecurringCycleWizard({
                       <TextInput
                         label="Pavadinimas angliškai"
                         required
+                        data-plan-field="nameEn"
+                        error={
+                          planIssue?.index === index && planIssue.field === 'nameEn'
+                            ? planIssue.message
+                            : undefined
+                        }
                         value={plan.nameEn}
                         onChange={(event) =>
                           updatePlan(plan.key, { nameEn: event.currentTarget.value })
@@ -1206,6 +1246,12 @@ export function RecurringCycleWizard({
                         min={0}
                         decimalScale={2}
                         required
+                        data-plan-field="priceEur"
+                        error={
+                          planIssue?.index === index && planIssue.field === 'priceEur'
+                            ? planIssue.message
+                            : undefined
+                        }
                         value={plan.priceEur}
                         onChange={(value) => updatePlan(plan.key, { priceEur: numeric(value) })}
                       />
@@ -1213,6 +1259,12 @@ export function RecurringCycleWizard({
                         label="Užsiėmimų skaičius"
                         min={1}
                         required
+                        data-plan-field="sessionCount"
+                        error={
+                          planIssue?.index === index && planIssue.field === 'sessionCount'
+                            ? planIssue.message
+                            : undefined
+                        }
                         value={plan.sessionCount}
                         onChange={(value) => updatePlan(plan.key, { sessionCount: numeric(value) })}
                       />
@@ -1221,6 +1273,12 @@ export function RecurringCycleWizard({
                         suffix=" d."
                         min={1}
                         required
+                        data-plan-field="validityDays"
+                        error={
+                          planIssue?.index === index && planIssue.field === 'validityDays'
+                            ? planIssue.message
+                            : undefined
+                        }
                         value={plan.validityDays}
                         onChange={(value) => updatePlan(plan.key, { validityDays: numeric(value) })}
                       />
@@ -1228,10 +1286,19 @@ export function RecurringCycleWizard({
                         label="Perkėlimų limitas"
                         min={0}
                         required
+                        data-plan-field="makeupLimit"
+                        error={
+                          planIssue?.index === index && planIssue.field === 'makeupLimit'
+                            ? planIssue.message
+                            : undefined
+                        }
                         value={plan.makeupLimit}
                         onChange={(value) => updatePlan(plan.key, { makeupLimit: numeric(value) })}
                       />
                     </SimpleGrid>
+                    {planGroupDescription(plan) && (
+                      <Alert color="blue">{planGroupDescription(plan)}</Alert>
+                    )}
                     <SimpleGrid cols={{ base: 1, md: 2 }}>
                       <Switch
                         checked={plan.lateCancelCountsAsUsed}
@@ -1324,6 +1391,9 @@ export function RecurringCycleWizard({
                           {plan.sessionCount} užsiėmimai · {plan.validityDays} d. · {plan.priceEur}{' '}
                           EUR
                         </Text>
+                        {planGroupDescription(plan) && (
+                          <Text size="sm">{planGroupDescription(plan)}</Text>
+                        )}
                       </div>
                     ))}
                   </Stack>

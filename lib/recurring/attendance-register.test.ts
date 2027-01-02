@@ -293,6 +293,29 @@ test('renewals share one participant row without overwriting overlapping reserva
   assert.equal(rows[0].subscriptions.length, 2);
   assert.equal(rows[0].cells.get('2026-09-19')?.length, 2);
 });
+test('a shared pass belongs to both rosters and names both groups when visiting another', () => {
+  const primary = { ...group, id: 'monday', weekday: 1 };
+  const secondary = { ...group, id: 'thursday', weekday: 4 };
+  const pass = member('s1', {
+    defaultGroupId: primary.id,
+    additionalGroupId: secondary.id,
+    canRemoveFromGroup: true,
+    updatedAt: '2027-01-02T10:00:00Z',
+  });
+  for (const home of [primary, secondary]) {
+    const [row] = registerRows(data({ group: home, subscriptions: [pass] }));
+    assert.equal(row.guest, false);
+    assert.equal(groupMemberRemoval(row, home.id), null);
+  }
+  const elsewhere = data({ subscriptions: [pass], homeGroups: [primary, secondary] });
+  const [guest] = registerRows(elsewhere);
+  assert.equal(guest.guest, true);
+  assert.deepEqual(homeGroupLabels(guest, elsewhere), [
+    'Pirmadienis · 10:30',
+    'Ketvirtadienis · 10:30',
+  ]);
+});
+
 test('shared family email does not merge different participants', () => {
   assert.equal(
     registerRows(

@@ -7,6 +7,7 @@ export type ParticipantSubscription = {
   customerPhone?: string;
   status: string;
   defaultGroupId: string;
+  additionalGroupId?: string | null;
   validFrom: string;
   validUntil: string;
   remainingSessions: number;
@@ -89,13 +90,14 @@ export function nextGroupDate(
   const date = new Date(`${today > effectiveFrom ? today : effectiveFrom}T12:00:00Z`);
   const day = date.getUTCDay() || 7;
   date.setUTCDate(date.getUTCDate() + ((weekday - day + 7) % 7));
+  if (!startTime) return date.toISOString().slice(0, 10);
   const time = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Europe/Vilnius',
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(now);
-  if (startTime && date.toISOString().slice(0, 10) === vilniusDate(now) && startTime <= time) {
+  if (date.toISOString().slice(0, 10) === vilniusDate(now) && startTime <= time) {
     date.setUTCDate(date.getUTCDate() + 7);
   }
   return date.toISOString().slice(0, 10);

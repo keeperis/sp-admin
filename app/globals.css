@@ -63,3 +63,26 @@ a {
 html {
   scroll-behavior: smooth;
 }
+
+/* iOS zooms on focus below 16px. Include portalled dialogs and keep larger
+   Mantine sizes and user font preferences, even after component styles load. */
+@media (max-width: 48em), (pointer: coarse) {
+  input:not(
+      [type="hidden"],
+      [type="button"],
+      [type="checkbox"],
+      [type="color"],
+      [type="file"],
+      [type="image"],
+      [type="radio"],
+      [type="range"],
+      [type="reset"],
+      [type="submit"]
+    ),
+  textarea,
+  select,
+  [contenteditable]:not([contenteditable="false"]) {
+    min-inline-size: 0;
+    font-size: max(16px, 1rem, var(--input-fz, 1em)) !important;
+  }
+}

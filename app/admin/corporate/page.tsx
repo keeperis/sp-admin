@@ -45,7 +45,10 @@ import {
 } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import useSWR from 'swr';
+import { additionalGroupSelection } from '@/lib/recurring/enrollment-plans';
+import { nextGroupDate } from '@/lib/recurring/participants';
 import type { SiteKey } from '@/lib/site';
+import { AdditionalGroupSelect } from '../recurring/AdditionalGroupSelect';
 
 type CompanyStatus = 'draft' | 'active' | 'archived';
 type MemberRole = 'admin' | 'member';
@@ -277,6 +280,9 @@ type ClassGroupDto = {
   status: string;
   weekday: number;
   startTime: string;
+  durationMin: number;
+  effectiveFrom: string;
+  effectiveUntil: string | null;
   locationName: string;
 };
 
@@ -319,6 +325,7 @@ type CorporatePurchaseForm = {
   programId: string;
   planId: string;
   groupId: string;
+  additionalGroupId: string | null;
   startDate: string;
   locale: 'lt' | 'en';
   notes: string;
@@ -555,6 +562,7 @@ function buildCorporatePurchaseForm(
     programId: '',
     planId: '',
     groupId: '',
+    additionalGroupId: null,
     startDate: new Date().toISOString().slice(0, 10),
     locale: 'lt',
     notes: '',
@@ -834,6 +842,19 @@ export default function CorporateAdminPage() {
   const plans = plansData?.plans || [];
   const groups = groupsData?.groups || [];
   const selectedPlan = plans.find((plan) => plan.id === corporatePurchaseForm.planId) || null;
+  const secondGroup = additionalGroupSelection(
+    selectedPlan,
+    groups,
+    corporatePurchaseForm.groupId,
+    corporatePurchaseForm.startDate,
+    corporatePurchaseForm.additionalGroupId,
+  );
+  const purchaseReady = Boolean(
+    selectedPlan &&
+      corporatePurchaseForm.groupId &&
+      corporatePurchaseForm.startDate &&
+      (!secondGroup || secondGroup.value),
+  );
 
   const programOptions = programs.map((program) => ({
     value: program.id,
@@ -1195,7 +1216,7 @@ export default function CorporateAdminPage() {
   };
 
   const handleCorporateRecurringPurchase = async () => {
-    if (!selectedCompanyId) return;
+    if (!selectedCompanyId || !purchaseReady) return;
 
     setActionLoading('create-corporate-purchase');
     try {
@@ -1211,6 +1232,7 @@ export default function CorporateAdminPage() {
           programId: corporatePurchaseForm.programId,
           planId: corporatePurchaseForm.planId,
           groupId: corporatePurchaseForm.groupId,
+          ...(secondGroup?.value ? { additionalGroupId: secondGroup.value } : {}),
           startDate: corporatePurchaseForm.startDate,
           locale: corporatePurchaseForm.locale,
           notes: corporatePurchaseForm.notes || undefined,
@@ -3466,6 +3488,7 @@ export default function CorporateAdminPage() {
                   programId: '',
                   planId: '',
                   groupId: '',
+                  additionalGroupId: null,
                 }))
               }
             />
@@ -3490,6 +3513,7 @@ export default function CorporateAdminPage() {
                   programId: value || '',
                   planId: '',
                   groupId: '',
+                  additionalGroupId: null,
                 }))
               }
               rightSection={isLoadingPrograms ? <Loader size={14} /> : null}
@@ -3503,6 +3527,7 @@ export default function CorporateAdminPage() {
                 setCorporatePurchaseForm((current) => ({
                   ...current,
                   planId: value || '',
+                  additionalGroupId: null,
                 }))
               }
               rightSection={isLoadingPlans ? <Loader size={14} /> : null}
@@ -3512,25 +3537,41 @@ export default function CorporateAdminPage() {
               label="Grupė"
               data={groupOptions}
               value={corporatePurchaseForm.groupId || null}
-              onChange={(value) =>
+              onChange={(value) => {
+                const group = groups.find((item) => item.id === value);
                 setCorporatePurchaseForm((current) => ({
                   ...current,
                   groupId: value || '',
-                }))
-              }
+                  additionalGroupId: null,
+                  startDate:
+                    group && secondGroup
+                      ? nextGroupDate(
+                          group.weekday,
+                          group.effectiveFrom,
+                          undefined,
+                          group.startTime,
+                        )
+                      : current.startDate,
+                }));
+              }}
               rightSection={isLoadingGroups ? <Loader size={14} /> : null}
               searchable
+            />
+            <AdditionalGroupSelect
+              selection={secondGroup}
+              disabled={!corporatePurchaseForm.groupId || isLoadingGroups}
+              onChange={(additionalGroupId) =>
+                setCorporatePurchaseForm((current) => ({ ...current, additionalGroupId }))
+              }
             />
             <TextInput
               label="Pradžios data"
               type="date"
               value={corporatePurchaseForm.startDate}
-              onChange={(event) =>
-                setCorporatePurchaseForm((current) => ({
-                  ...current,
-                  startDate: event.currentTarget.value,
-                }))
-              }
+              onChange={(event) => {
+                const startDate = event.currentTarget.value;
+                setCorporatePurchaseForm((current) => ({ ...current, startDate }));
+              }}
             />
             <Select
               label="Kalba"
@@ -3571,6 +3612,7 @@ export default function CorporateAdminPage() {
             <Button
               leftSection={<IconMailPlus size={16} />}
               loading={actionLoading === 'create-corporate-purchase'}
+              disabled={!purchaseReady}
               onClick={() => void handleCorporateRecurringPurchase()}
             >
               Sukurti įmonės finansuojamą abonementą

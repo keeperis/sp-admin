@@ -1533,6 +1533,14 @@ export default function RecurringAdminPage() {
                       (group) => group.id === selectedSubscription.subscription.defaultGroupId,
                     )?.name || '-'}
                   </Text>
+                  {selectedSubscription.subscription.additionalGroupId && (
+                    <Text>
+                      <strong>Antroji grupė:</strong>{' '}
+                      {recurringGroups.find(
+                        (group) => group.id === selectedSubscription.subscription.additionalGroupId,
+                      )?.name || '-'}
+                    </Text>
+                  )}
                   <Text component="div">
                     <strong>Statusas:</strong>{' '}
                     <Badge
