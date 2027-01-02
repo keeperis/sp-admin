@@ -75,7 +75,8 @@ test('only plans exceeding weekly capacity need two groups, with the extra visit
   });
 });
 
-test('only compatible active groups with enough visits from the selected date are offered', () => {
+test('two-group plans only offer compatible active groups with enough weekly visits', () => {
+  const pairPlan = { ...twiceWeekly, validityDays: 34 };
   const groups = [
     monday,
     { ...monday, id: 'overlapping', startTime: '16:00' },
@@ -87,7 +88,7 @@ test('only compatible active groups with enough visits from the selected date ar
     { ...thursday, effectiveUntil: '2027-01-28' },
   ];
   const selection = additionalGroupSelection(
-    twiceWeekly,
+    pairPlan,
     groups,
     monday.id,
     '2027-01-04',
@@ -100,13 +101,13 @@ test('only compatible active groups with enough visits from the selected date ar
   assert.equal(selection?.value, thursday.id);
   for (const id of [null, monday.id, 'other', 'overlapping']) {
     assert.equal(
-      additionalGroupSelection(twiceWeekly, groups, monday.id, '2027-01-04', id)?.value,
+      additionalGroupSelection(pairPlan, groups, monday.id, '2027-01-04', id)?.value,
       null,
     );
   }
   // Changing the date invalidates the previous choice, and switching to a normal pass omits it.
   assert.equal(
-    additionalGroupSelection(twiceWeekly, groups, monday.id, '2027-01-11', thursday.id)?.value,
+    additionalGroupSelection(pairPlan, groups, monday.id, '2027-01-11', thursday.id)?.value,
     null,
   );
   assert.equal(
@@ -121,4 +122,85 @@ test('renewal preselects the partner from either home roster, never a guest grou
   assert.equal(previousPartnerGroup(thursday.id, pass), monday.id);
   assert.equal(previousPartnerGroup('makeup', pass), null);
   assert.equal(previousPartnerGroup(monday.id, { defaultGroupId: monday.id }), null);
+});
+
+const saturday = { ...monday, id: 'saturday', name: 'Šeštadienis', weekday: 6 };
+
+test('8/35 retains 4+4 by default and offers a distinct optional third irrespective of price', () => {
+  const groups = [
+    monday,
+    thursday,
+    saturday,
+    { ...thursday, id: 'overlapping', startTime: '16:00' },
+    { ...saturday, id: 'expired', effectiveUntil: '2027-01-03' },
+    { ...saturday, id: 'other', programId: 'other' },
+    { ...saturday, id: 'draft', status: 'draft' },
+  ];
+  for (const priceEur of [100, 79]) {
+    const plan = { ...twiceWeekly, priceEur };
+    const choose = (third?: string) =>
+      additionalGroupSelection(plan, groups, monday.id, '2027-01-04', thursday.id, third)!;
+    const pair = choose();
+    assert.equal(pair.ready, true);
+    assert.deepEqual([pair.primary, pair.additional, pair.thirdGroupId], [4, 4, null]);
+    assert.deepEqual(
+      pair.thirdOptions.map((item) => item.value),
+      [saturday.id],
+    );
+    assert.equal(choose(saturday.id).thirdGroupId, saturday.id);
+    assert.equal(choose(saturday.id).ready, true);
+    for (const invalid of [monday.id, thursday.id, 'overlapping', 'other', 'draft', 'expired']) {
+      assert.equal(choose(invalid).ready, false);
+      assert.equal(choose(invalid).thirdGroupId, null);
+    }
+  }
+  for (const plan of [
+    { ...twiceWeekly, sessionCount: 7 },
+    { ...twiceWeekly, validityDays: 34 },
+  ]) {
+    const pair = additionalGroupSelection(
+      plan,
+      groups,
+      monday.id,
+      '2027-01-04',
+      thursday.id,
+      saturday.id,
+    )!;
+    assert.deepEqual(pair.thirdOptions, []);
+    assert.equal(pair.thirdGroupId, null);
+    assert.equal(pair.ready, true);
+  }
+});
+
+test('three groups can cover 3+3+2 dates near the end of a cycle when 4+4 does not fit', () => {
+  const groups = [monday, thursday, saturday].map((item) => ({
+    ...item,
+    effectiveUntil: '2027-01-21',
+  }));
+  const choose = (third?: string) =>
+    additionalGroupSelection(twiceWeekly, groups, monday.id, '2027-01-04', thursday.id, third)!;
+  assert.equal(choose().requiresThird, true);
+  assert.equal(choose().ready, false);
+  assert.equal(choose(saturday.id).ready, true);
+  assert.equal(
+    additionalGroupSelection(twiceWeekly, groups, monday.id, '2027-01-11', thursday.id, saturday.id)
+      ?.ready,
+    false,
+  );
+});
+
+test('renewal keeps exactly the other two groups when started from any of the three sheets', () => {
+  const pass = {
+    defaultGroupId: monday.id,
+    additionalGroupId: thursday.id,
+    thirdGroupId: saturday.id,
+  };
+  const ids = [monday.id, thursday.id, saturday.id];
+  for (const primary of ids) {
+    assert.deepEqual(
+      [previousPartnerGroup(primary, pass), previousPartnerGroup(primary, pass, 1)],
+      ids.filter((id) => id !== primary),
+    );
+  }
+  assert.equal(previousPartnerGroup('guest', pass, 1), null);
 });

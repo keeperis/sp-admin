@@ -40,7 +40,10 @@ test('participant rows omit subscription counts but retain the subscription pick
   );
   assert.doesNotMatch(source, /Abonementų:/);
   assert.match(source, /onClick=\{\(\) => openParticipant\(row\)\}/);
-  assert.match(source, /selectedParticipant\?\.subscriptions\.map/);
+  assert.match(
+    source,
+    /selectableParticipantSubscriptions\(selectedParticipant\?\.subscriptions \?\? \[\]\)\.map/,
+  );
 });
 
 test('participant names use filtered passes for direct opening and the multi-period picker', () => {
@@ -52,15 +55,13 @@ test('participant names use filtered passes for direct opening and the multi-per
     source,
     /const subscriptions = selectableParticipantSubscriptions\(row\.subscriptions\)/,
   );
+  assert.match(source, /row\.subscriptions\.length === 1 && subscriptions\.length === 1/);
+  assert.match(source, /void onViewParticipant\(subscriptions\[0\]\.id\)/);
+  assert.match(source, /setSelectedParticipant\(row\)/);
   assert.match(
     source,
-    /if \(subscriptions\.length === 1\) void onViewParticipant\(subscriptions\[0\]\.id\)/,
+    /<ParticipantPeriodTimeline\s+site=\{site\}\s+subscriptions=\{selectedParticipant\.subscriptions\}/,
   );
-  assert.match(
-    source,
-    /else if \(subscriptions\.length > 1\) setSelectedParticipant\(\{ \.\.\.row, subscriptions \}\)/,
-  );
-  assert.match(source, /selectableParticipantSubscriptions\(row\.subscriptions\)\.length > 0/);
   assert.match(source, /\{canViewParticipant \? \(/);
 });
 

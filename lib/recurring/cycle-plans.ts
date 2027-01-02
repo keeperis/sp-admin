@@ -1,4 +1,4 @@
-import { enrollmentGroupSplit } from './enrollment-plans';
+import { allowsThirdGroup, enrollmentGroupSplit } from './enrollment-plans';
 
 type PlanFields = {
   code: string;
@@ -73,9 +73,13 @@ export function cyclePlanIssue(plans: PlanFields[], groupCount: number): PlanIss
   return null;
 }
 
-export function planGroupDescription({ sessionCount, validityDays }: PlanFields) {
+export function planGroupDescription({ sessionCount, validityDays }: PlanFields, groupCount = 2) {
   if (!sessionCount || !validityDays) return null;
   const split = enrollmentGroupSplit({ sessionCount, validityDays });
   if (!split || split.primary > Math.ceil(validityDays / 7)) return null;
-  return `Registruojant reikės pasirinkti dvi grupes. Apsilankymų skaičius pirmoje grupėje – ${split.primary}, antroje – ${split.additional}. Abiem grupėms galios vienas abonementas.`;
+  const pair = `Pasirinkus dvi grupes, apsilankymų skaičius pirmoje grupėje – ${split.primary}, antroje – ${split.additional}.`;
+  if (groupCount >= 3 && allowsThirdGroup({ sessionCount, validityDays })) {
+    return `${pair} Pasirinkus tris grupes bus rezervuoti 8 artimiausi užsiėmimai pagal bendrą tvarkaraštį. Neatvykus užsiėmimas nebus nurašytas ir bus perkeltas į artimiausią laisvą laiką.`;
+  }
+  return `${pair} Abiem grupėms galios vienas abonementas.`;
 }

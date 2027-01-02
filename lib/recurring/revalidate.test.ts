@@ -20,6 +20,9 @@ test('recurring refresh keeps loaded data until all background requests finish',
     '/api/admin/recurring/groups?site=ceramics',
     '/api/admin/recurring/groups/primary/attendance?site=ceramics',
     '/api/admin/recurring/groups/additional/attendance?site=ceramics',
+    '/api/admin/recurring/groups/third/attendance?site=ceramics',
+    '/api/admin/recurring/reservations?site=ceramics&subscriptionId=first',
+    '/api/admin/recurring/participant-history/ceramics/first,second',
   ];
   const unrelated = '/api/admin/workshops';
   const previousData = { version: 1 };

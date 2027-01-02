@@ -30,6 +30,7 @@ import {
   reservationMark,
   reservationPaymentLabel,
   singleVisits,
+  unchargedNoShow,
 } from '@/lib/recurring/attendance-register';
 import type { ParticipantEnrollment, ParticipantSubscription } from '@/lib/recurring/participants';
 import styles from './GroupAttendanceTable.module.css';
@@ -88,7 +89,8 @@ export function AttendanceCell({
     : manualAttendanceSubscription(row, column.date);
   const mark = reservation ? reservationMark(reservation, column.occurrence, subscription) : null;
   const moved = reservation?.reservationType === 'makeup';
-  const replacement = reservation?.status === 'cancelled_early' ? reservation.makeup : null;
+  const replacement = reservation?.makeup;
+  const noDebit = reservation && unchargedNoShow(reservation);
   const source = moved ? reservation.makeupFor : null;
   const uncovered = reservation?.coverage === 'uncovered';
   const singles = singleVisits(reservation, column.date);
@@ -140,7 +142,7 @@ export function AttendanceCell({
   const periodLabel = subscription
     ? `${subscription.totalSessions === 1 ? 'Vienas apsilankymas' : 'Abonemento periodas'}: ${subscription.validFrom} – ${subscription.validUntil}`
     : '';
-  const label = `${row.name} · ${column.date} ${column.time} · ${replacement ? 'Atšaukta laiku' : mark?.label || 'Rezervacijos nėra'}${actualVisitDate ? ` · Atvyko kitu laiku: ${actualVisitDate}` : ''}${!uncovered && extraDates.length ? ` · Papildomi apsilankymai: ${extraDates.join(', ')}` : ''}${moved ? ' · Perkeltas užsiėmimas' : ''}${replacement ? ` · ${makeupProgressLabel(replacement)}` : ''}${source ? ` · ${makeupSourceLabel(source)}` : ''}${uncovered ? ' · Be abonemento' : ''}${singles.length ? ` · Vienkartiniai apsilankymai · ${singles.map((visit) => visit.label).join(' · ')}` : ''}${paymentLabel ? ` · ${paymentLabel} · ${periodLabel}` : ''}`;
+  const label = `${row.name} · ${column.date} ${column.time} · ${replacement && reservation?.status === 'cancelled_early' ? 'Atšaukta laiku' : mark?.label || 'Rezervacijos nėra'}${noDebit ? ' · Užsiėmimas nenurašytas' : ''}${actualVisitDate ? ` · Atvyko kitu laiku: ${actualVisitDate}` : ''}${!uncovered && extraDates.length ? ` · Papildomi apsilankymai: ${extraDates.join(', ')}` : ''}${moved ? ' · Perkeltas užsiėmimas' : ''}${replacement ? ` · ${makeupProgressLabel(replacement)}` : ''}${source ? ` · ${makeupSourceLabel(source)}` : ''}${uncovered ? ' · Be abonemento' : ''}${singles.length ? ` · Vienkartiniai apsilankymai · ${singles.map((visit) => visit.label).join(' · ')}` : ''}${paymentLabel ? ` · ${paymentLabel} · ${periodLabel}` : ''}`;
   const record = async (result: AttendanceChange['result'], date?: string) => {
     if (!subscription) return;
     await onRecord({

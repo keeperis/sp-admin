@@ -61,6 +61,12 @@ import {
 } from './AttendanceCell';
 import styles from './GroupAttendanceTable.module.css';
 import { GroupMembershipEditor } from './GroupMembershipEditor';
+import { ParticipantPeriodTimeline } from './ParticipantTimeline';
+
+function removalScope(removal: ReturnType<typeof groupMemberRemoval>) {
+  if (removal?.groups?.length === 3) return 'iš visų trijų grupių';
+  return removal?.groups ? 'iš abiejų grupių' : 'iš grupės';
+}
 
 const fetcher = async (url: string): Promise<AttendanceRegister> => {
   const response = await fetch(url, { cache: 'no-store' });
@@ -241,9 +247,7 @@ function GroupAttendanceContent({
       setPendingMember(null);
       notifications.show({
         color: 'green',
-        title: pendingMember.groups
-          ? 'Dalyvis pašalintas iš abiejų grupių'
-          : 'Dalyvis pašalintas iš grupės',
+        title: `Dalyvis pašalintas ${removalScope(pendingMember)}`,
         message: `${pendingMember.name} · ${pendingMember.groups?.map((item) => item.name).join(' · ') ?? group.name}`,
       });
     } catch (error) {
@@ -296,8 +300,11 @@ function GroupAttendanceContent({
   );
   const openParticipant = (row: RegisterRow) => {
     const subscriptions = selectableParticipantSubscriptions(row.subscriptions);
-    if (subscriptions.length === 1) void onViewParticipant(subscriptions[0].id);
-    else if (subscriptions.length > 1) setSelectedParticipant({ ...row, subscriptions });
+    if (row.subscriptions.length === 1 && subscriptions.length === 1) {
+      void onViewParticipant(subscriptions[0].id);
+    } else {
+      setSelectedParticipant(row);
+    }
   };
 
   return (
@@ -416,11 +423,8 @@ function GroupAttendanceContent({
                   {rows.map((row, index) => {
                     const frames = registerPeriodFrames(row, columns);
                     const removal = groupMemberRemoval(row, group.id);
-                    const removeLabel = removal?.groups
-                      ? 'Pašalinti iš abiejų grupių'
-                      : 'Pašalinti iš grupės';
-                    const canViewParticipant =
-                      selectableParticipantSubscriptions(row.subscriptions).length > 0;
+                    const removeLabel = `Pašalinti ${removalScope(removal)}`;
+                    const canViewParticipant = row.subscriptions.length > 0;
                     return (
                       <tr key={row.key} data-released={row.released}>
                         <th scope="row" className={styles.participant}>
@@ -731,11 +735,7 @@ function GroupAttendanceContent({
       <Modal
         opened={Boolean(pendingMember)}
         onClose={() => !saving && setPendingMember(null)}
-        title={
-          pendingMember?.groups
-            ? 'Pašalinti dalyvį iš abiejų grupių?'
-            : 'Pašalinti dalyvį iš grupės?'
-        }
+        title={`Pašalinti dalyvį ${removalScope(pendingMember)}?`}
         closeOnClickOutside={!saving}
         closeOnEscape={!saving}
         withCloseButton={!saving}
@@ -764,7 +764,7 @@ function GroupAttendanceContent({
             </Stack>
             <Text size="sm">
               {pendingMember.groups
-                ? 'Dalyvis bus pašalintas iš abiejų grupių sąrašų. Kiekvienoje grupėje atsilaisvins po vieną vietą. Visi šių grupių bendro abonemento periodai bus atšaukti.'
+                ? `Dalyvis bus pašalintas ${removalScope(pendingMember)}. Kiekvienoje grupėje atsilaisvins po vieną vietą. Visi šių grupių bendro abonemento periodai bus atšaukti.`
                 : 'Dalyvis dings iš šios grupės sąrašo ir vieta atsilaisvins. Registracijos kitose grupėse nesikeis.'}
             </Text>
             <Stack gap={2}>
@@ -781,7 +781,7 @@ function GroupAttendanceContent({
                 Atšaukti
               </Button>
               <Button color="red" loading={saving} onClick={() => void removeMember()}>
-                {pendingMember.groups ? 'Pašalinti iš abiejų grupių' : 'Pašalinti iš grupės'}
+                {`Pašalinti ${removalScope(pendingMember)}`}
               </Button>
             </Group>
           </Stack>
@@ -791,28 +791,34 @@ function GroupAttendanceContent({
         opened={Boolean(selectedParticipant)}
         onClose={() => setSelectedParticipant(null)}
         title={selectedParticipant?.name}
+        size="lg"
       >
         <Stack>
-          <Text size="sm" c="dimmed">
-            Šis dalyvis turi kelis abonementus. Pasirinkite, kurio detales peržiūrėti.
-          </Text>
-          {selectedParticipant?.subscriptions.map((subscription) => (
-            <Button
-              key={subscription.id}
-              variant="light"
-              h="auto"
-              py="sm"
-              styles={{ label: { whiteSpace: 'normal' } }}
-              onClick={() => {
-                setSelectedParticipant(null);
-                void onViewParticipant(subscription.id);
-              }}
-            >
-              {subscription.validFrom} – {subscription.validUntil} ·{' '}
-              {participantStatusLabels[subscription.status] || subscription.status} · Liko{' '}
-              {subscription.remainingSessions} iš {subscription.totalSessions}
-            </Button>
-          ))}
+          {selectedParticipant && (
+            <ParticipantPeriodTimeline
+              site={site}
+              subscriptions={selectedParticipant.subscriptions}
+            />
+          )}
+          {selectableParticipantSubscriptions(selectedParticipant?.subscriptions ?? []).map(
+            (subscription) => (
+              <Button
+                key={subscription.id}
+                variant="light"
+                h="auto"
+                py="sm"
+                styles={{ label: { whiteSpace: 'normal' } }}
+                onClick={() => {
+                  setSelectedParticipant(null);
+                  void onViewParticipant(subscription.id);
+                }}
+              >
+                {subscription.validFrom} – {subscription.validUntil} ·{' '}
+                {participantStatusLabels[subscription.status] || subscription.status} · Liko{' '}
+                {subscription.remainingSessions} iš {subscription.totalSessions}
+              </Button>
+            ),
+          )}
         </Stack>
       </Modal>
     </>

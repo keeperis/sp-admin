@@ -2,6 +2,7 @@ import {
   nextGroupDate,
   type ParticipantEnrollment,
   type ParticipantSubscription,
+  subscriptionGroupIds,
 } from './participants';
 
 export type EnrollmentPlan = {
@@ -32,14 +33,19 @@ type EnrollmentGroup = {
   effectiveUntil: string | null;
 };
 
-// Renewals can be opened from either group's attendance sheet.
+// Keep the other groups in their original order when renewing from any roster.
 export function previousPartnerGroup(
   primaryId?: string,
-  pass?: Pick<ParticipantSubscription, 'additionalGroupId' | 'defaultGroupId'>,
+  pass?: Pick<ParticipantSubscription, 'additionalGroupId' | 'defaultGroupId' | 'thirdGroupId'>,
+  index: 0 | 1 = 0,
 ) {
-  if (!pass?.additionalGroupId) return null;
-  if (primaryId === pass.defaultGroupId) return pass.additionalGroupId;
-  return primaryId === pass.additionalGroupId ? pass.defaultGroupId : null;
+  if (!pass || !primaryId) return null;
+  const ids = subscriptionGroupIds(pass);
+  return ids.includes(primaryId) ? (ids.filter((id) => id !== primaryId)[index] ?? null) : null;
+}
+
+export function allowsThirdGroup(plan: { sessionCount: number; validityDays: number }) {
+  return plan.sessionCount === 8 && plan.validityDays === 35;
 }
 
 function startMinutes(time: string) {
@@ -53,42 +59,78 @@ function addDays(date: string, days: number) {
   return value.toISOString().slice(0, 10);
 }
 
+function compatibleTimes(a: EnrollmentGroup, b: EnrollmentGroup) {
+  if (a.id === b.id) return false;
+  if (a.weekday !== b.weekday) return true;
+  const difference = startMinutes(b.startTime) - startMinutes(a.startTime);
+  return difference >= a.durationMin || difference <= -b.durationMin;
+}
+
+// Only estimate weekly slots here. The API checks actual dates, cancellations and seats.
+function availableSessions(group: EnrollmentGroup, startDate: string, validUntil: string) {
+  if (!startDate) return Number.POSITIVE_INFINITY;
+  const first = nextGroupDate(group.weekday, group.effectiveFrom, startDate);
+  const last =
+    group.effectiveUntil && group.effectiveUntil < validUntil ? group.effectiveUntil : validUntil;
+  const weekMs = 7 * 24 * 60 * 60 * 1000;
+  return Math.max(0, Math.floor((Date.parse(last) - Date.parse(first)) / weekMs) + 1);
+}
+
+const groupOption = (group: EnrollmentGroup) => ({
+  value: group.id,
+  label: `${group.name} · ${group.startTime}`,
+});
+
 export function additionalGroupSelection(
   plan: EnrollmentPlan | null | undefined,
   groups: EnrollmentGroup[],
   primaryId: string,
   startDate: string,
   selectedId: string | null,
+  thirdId: string | null = null,
 ) {
   const split = enrollmentGroupSplit(plan);
   if (!split || !plan) return null;
   const primary = groups.find((group) => group.id === primaryId && group.status === 'active');
   const validUntil = startDate && addDays(startDate, plan.validityDays - 1);
-  const options = groups
-    .filter((group) => {
-      if (
-        !primary ||
-        group.status !== 'active' ||
-        group.programId !== primary.programId ||
-        group.id === primary.id
-      ) {
-        return false;
-      }
-      if (group.weekday === primary.weekday) {
-        const difference = startMinutes(group.startTime) - startMinutes(primary.startTime);
-        if (difference < primary.durationMin && difference > -group.durationMin) return false;
-      }
-      if (!startDate) return true;
-      // Nominal dates only. The API also checks individual cancellations and seat availability.
-      const first = nextGroupDate(group.weekday, group.effectiveFrom, startDate);
-      const last = addDays(first, (split.additional - 1) * 7);
-      return last <= validUntil && (!group.effectiveUntil || last <= group.effectiveUntil);
-    })
-    .map((group) => ({ value: group.id, label: `${group.name} · ${group.startTime}` }));
+  const primaryCount = primary ? availableSessions(primary, startDate, validUntil) : 0;
+  const allowThird = allowsThirdGroup(plan);
+  const candidates = groups
+    .filter(
+      (group) =>
+        primary &&
+        group.status === 'active' &&
+        group.programId === primary.programId &&
+        compatibleTimes(primary, group),
+    )
+    .map((group) => ({ group, count: availableSessions(group, startDate, validUntil) }))
+    .filter((candidate) => candidate.count > 0);
+  const fitsPair = (count: number) => primaryCount >= split.primary && count >= split.additional;
+  const thirdsFor = (second: (typeof candidates)[number]) =>
+    allowThird && primaryCount > 0
+      ? candidates.filter(
+          ({ group, count }) =>
+            compatibleTimes(second.group, group) &&
+            primaryCount + second.count + count >= plan.sessionCount,
+        )
+      : [];
+  const seconds = candidates.filter(
+    (candidate) => fitsPair(candidate.count) || thirdsFor(candidate).length > 0,
+  );
+  const second = seconds.find(({ group }) => group.id === selectedId);
+  const thirds = second ? thirdsFor(second) : [];
+  const third = thirds.find(({ group }) => group.id === thirdId);
+  const requiresThird = Boolean(second && !fitsPair(second.count));
+  const invalidThird = Boolean(allowThird && thirdId && !third);
   return {
     ...split,
-    options,
-    value: options.some((option) => option.value === selectedId) ? selectedId : null,
+    options: seconds.map(({ group }) => groupOption(group)),
+    value: second?.group.id ?? null,
+    thirdOptions: thirds.map(({ group }) => groupOption(group)),
+    thirdGroupId: third?.group.id ?? null,
+    requiresThird,
+    invalidThird,
+    ready: Boolean(second && !invalidThird && (!requiresThird || third)),
   };
 }
 

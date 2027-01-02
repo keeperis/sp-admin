@@ -326,6 +326,7 @@ type CorporatePurchaseForm = {
   planId: string;
   groupId: string;
   additionalGroupId: string | null;
+  thirdGroupId: string | null;
   startDate: string;
   locale: 'lt' | 'en';
   notes: string;
@@ -563,6 +564,7 @@ function buildCorporatePurchaseForm(
     planId: '',
     groupId: '',
     additionalGroupId: null,
+    thirdGroupId: null,
     startDate: new Date().toISOString().slice(0, 10),
     locale: 'lt',
     notes: '',
@@ -848,12 +850,13 @@ export default function CorporateAdminPage() {
     corporatePurchaseForm.groupId,
     corporatePurchaseForm.startDate,
     corporatePurchaseForm.additionalGroupId,
+    corporatePurchaseForm.thirdGroupId,
   );
   const purchaseReady = Boolean(
     selectedPlan &&
       corporatePurchaseForm.groupId &&
       corporatePurchaseForm.startDate &&
-      (!secondGroup || secondGroup.value),
+      (!secondGroup || secondGroup.ready),
   );
 
   const programOptions = programs.map((program) => ({
@@ -1233,6 +1236,7 @@ export default function CorporateAdminPage() {
           planId: corporatePurchaseForm.planId,
           groupId: corporatePurchaseForm.groupId,
           ...(secondGroup?.value ? { additionalGroupId: secondGroup.value } : {}),
+          ...(secondGroup?.thirdGroupId ? { thirdGroupId: secondGroup.thirdGroupId } : {}),
           startDate: corporatePurchaseForm.startDate,
           locale: corporatePurchaseForm.locale,
           notes: corporatePurchaseForm.notes || undefined,
@@ -3489,6 +3493,7 @@ export default function CorporateAdminPage() {
                   planId: '',
                   groupId: '',
                   additionalGroupId: null,
+                  thirdGroupId: null,
                 }))
               }
             />
@@ -3514,6 +3519,7 @@ export default function CorporateAdminPage() {
                   planId: '',
                   groupId: '',
                   additionalGroupId: null,
+                  thirdGroupId: null,
                 }))
               }
               rightSection={isLoadingPrograms ? <Loader size={14} /> : null}
@@ -3528,6 +3534,7 @@ export default function CorporateAdminPage() {
                   ...current,
                   planId: value || '',
                   additionalGroupId: null,
+                  thirdGroupId: null,
                 }))
               }
               rightSection={isLoadingPlans ? <Loader size={14} /> : null}
@@ -3543,6 +3550,7 @@ export default function CorporateAdminPage() {
                   ...current,
                   groupId: value || '',
                   additionalGroupId: null,
+                  thirdGroupId: null,
                   startDate:
                     group && secondGroup
                       ? nextGroupDate(
@@ -3561,7 +3569,14 @@ export default function CorporateAdminPage() {
               selection={secondGroup}
               disabled={!corporatePurchaseForm.groupId || isLoadingGroups}
               onChange={(additionalGroupId) =>
-                setCorporatePurchaseForm((current) => ({ ...current, additionalGroupId }))
+                setCorporatePurchaseForm((current) => ({
+                  ...current,
+                  additionalGroupId,
+                  thirdGroupId: null,
+                }))
+              }
+              onThirdChange={(thirdGroupId) =>
+                setCorporatePurchaseForm((current) => ({ ...current, thirdGroupId }))
               }
             />
             <TextInput

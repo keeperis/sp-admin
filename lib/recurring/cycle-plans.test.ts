@@ -46,3 +46,9 @@ test('the first invalid field belongs to the right plan', () => {
   }
   assert.equal(cyclePlanIssue([{ ...four, priceEur: 0, makeupLimit: 0 }, eight], 2), null);
 });
+
+test('8/35 wizard explains the optional combined schedule only when three groups are available', () => {
+  assert.doesNotMatch(planGroupDescription(eight, 2) ?? '', /tris grupes/);
+  assert.match(planGroupDescription(eight, 3) ?? '', /8 artimiausi užsiėmimai/);
+  assert.match(planGroupDescription(eight, 3) ?? '', /nebus nurašytas/);
+});

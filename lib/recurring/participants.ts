@@ -8,6 +8,7 @@ export type ParticipantSubscription = {
   status: string;
   defaultGroupId: string;
   additionalGroupId?: string | null;
+  thirdGroupId?: string | null;
   validFrom: string;
   validUntil: string;
   remainingSessions: number;
@@ -20,6 +21,14 @@ export type ParticipantSubscription = {
   updatedAt?: string;
   paidAt?: string | null;
 };
+
+export function subscriptionGroupIds(
+  pass: Pick<ParticipantSubscription, 'defaultGroupId' | 'additionalGroupId' | 'thirdGroupId'>,
+) {
+  return [pass.defaultGroupId, pass.additionalGroupId, pass.thirdGroupId].filter(
+    (id): id is string => Boolean(id),
+  );
+}
 
 export type ParticipantEnrollment = {
   subscription: ParticipantSubscription;

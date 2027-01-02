@@ -699,3 +699,57 @@ test('a shared removal cannot swap visible reservations between periods of the s
   const [row] = registerRows(data({ subscriptions, reservations }));
   assert.equal(groupMemberRemoval(row, group.id), null);
 });
+
+test('three home groups share a removal snapshot across renewals in a different order', () => {
+  const periods = ['s1', 's2'].map((id, index) => {
+    const groups = [
+      { id: 'group', name: 'Pirmadienis', reservationIds: [`${id}-one`] },
+      { id: 'other', name: 'Antradienis', reservationIds: [`${id}-two`] },
+      { id: 'third', name: 'Trečiadienis', reservationIds: [`${id}-three`] },
+    ];
+    if (index) groups.reverse();
+    return member(id, {
+      defaultGroupId: groups[0].id,
+      additionalGroupId: groups[1].id,
+      thirdGroupId: groups[2].id,
+      updatedAt: removalVersion,
+      canRemoveFromGroup: true,
+      removalGroups: groups,
+    });
+  });
+  const expected = ['group', 'other', 'third'];
+  for (const id of expected) {
+    const reservations = periods.map((pass) =>
+      reservation(pass.id, {
+        id: pass.removalGroups!.find((item) => item.id === id)!.reservationIds[0],
+      }),
+    );
+    const [row] = registerRows(
+      data({ group: { ...group, id }, subscriptions: periods, reservations }),
+    );
+    assert.equal(row.guest, false);
+    const target = groupMemberRemoval(row, id);
+    assert.deepEqual(target?.request.groupIds, expected);
+    assert.deepEqual(
+      target?.groups?.map((item) => item.reservationCount),
+      [2, 2, 2],
+    );
+    assert.equal(new Set(target?.request.reservationIds).size, 6);
+    for (const change of [
+      { thirdGroupId: 'different' },
+      { thirdGroupId: undefined },
+      { thirdGroupId: 'other' },
+      { additionalGroupId: undefined },
+      { removalGroups: periods[1].removalGroups!.slice(0, 2) },
+      { canRemoveFromGroup: false },
+    ]) {
+      assert.equal(
+        groupMemberRemoval(
+          { ...row, subscriptions: [periods[0], { ...periods[1], ...change }] },
+          id,
+        ),
+        null,
+      );
+    }
+  }
+});

@@ -1,4 +1,4 @@
-import { type ParticipantSubscription, vilniusDate } from './participants';
+import { type ParticipantSubscription, subscriptionGroupIds, vilniusDate } from './participants';
 
 export type RegisterGroup = {
   id: string;
@@ -30,6 +30,7 @@ export type RegisterReservation = {
   reservationType: string;
   coverage?: 'subscription' | 'uncovered';
   countsTowardsUsage?: boolean;
+  countedSessionDelta?: number;
   actualVisitDate?: string | null;
   extraVisitDates?: string[];
   paidVisitIndexes?: number[];
@@ -119,9 +120,7 @@ export const REGISTER_WEEKDAYS = [
 ];
 
 export function homeGroupLabels(row: RegisterRow, data: AttendanceRegister) {
-  const ids = new Set(
-    row.subscriptions.flatMap((pass) => [pass.defaultGroupId, pass.additionalGroupId]),
-  );
+  const ids = new Set(row.subscriptions.flatMap(subscriptionGroupIds));
   return [
     ...new Set(
       (data.homeGroups || [])
@@ -163,6 +162,22 @@ export function singleVisits(reservation: RegisterReservation | undefined, cellD
       };
     },
   );
+}
+
+// A covered slot may still be marked as counting towards usage even when a
+// no-show rolled over. Only the attendance record establishes the actual debit.
+export function unchargedNoShow(visit: RegisterReservation) {
+  return (
+    visit.status === 'no_show' && visit.coverage !== 'uncovered' && visit.countedSessionDelta === 0
+  );
+}
+
+export function reservationUsageLabel(visit: RegisterReservation) {
+  if (visit.status !== 'no_show') return visit.countsTowardsUsage ? 'Taip' : 'Ne';
+  if (visit.coverage === 'uncovered' || unchargedNoShow(visit)) return 'Ne';
+  return typeof visit.countedSessionDelta === 'number' && visit.countedSessionDelta < 0
+    ? 'Taip'
+    : '–';
 }
 
 export function reservationMark(
@@ -322,11 +337,9 @@ export function registerMonths(columns: RegisterColumn[]) {
 // this row. The server verifies it again under the seat and schedule locks.
 export function groupMemberRemoval(row: RegisterRow, groupId: string) {
   if (row.guest || !row.subscriptions.length) return null;
-  const first = row.subscriptions[0];
-  const shared = Boolean(first.additionalGroupId);
-  const groupIds = [first.defaultGroupId];
-  if (first.additionalGroupId) groupIds.push(first.additionalGroupId);
-  if (!groupIds.includes(groupId) || first.defaultGroupId === first.additionalGroupId) return null;
+  const groupIds = subscriptionGroupIds(row.subscriptions[0]);
+  const shared = groupIds.length > 1;
+  if (!groupIds.includes(groupId)) return null;
 
   const subscriptions: { id: string; updatedAt: string }[] = [];
   const passIds = new Set(row.subscriptions.map((pass) => pass.id));
@@ -350,6 +363,8 @@ export function groupMemberRemoval(row: RegisterRow, groupId: string) {
   }
 
   for (const pass of row.subscriptions) {
+    // A renewal can start in any of the same groups. Exclude unrelated periods.
+    const passGroups = subscriptionGroupIds(pass);
     if (
       !pass.canRemoveFromGroup ||
       !pass.updatedAt ||
@@ -359,22 +374,17 @@ export function groupMemberRemoval(row: RegisterRow, groupId: string) {
       pass.remainingSessions !== pass.totalSessions ||
       !pass.id ||
       !pass.defaultGroupId ||
-      !groupIds.includes(pass.defaultGroupId) ||
-      (!shared && pass.removalGroups?.length) ||
-      Boolean(pass.additionalGroupId) !== shared
+      (pass.thirdGroupId && !pass.additionalGroupId) ||
+      passGroups.length !== groupIds.length ||
+      new Set(passGroups).size !== groupIds.length ||
+      !groupIds.every((id) => passGroups.includes(id)) ||
+      (!shared && pass.removalGroups?.length)
     )
       return null;
     subscriptions.push({ id: pass.id, updatedAt: pass.updatedAt });
     if (!shared) continue;
 
-    // A renewal may reverse the two groups. Never combine unrelated periods.
-    if (
-      !pass.additionalGroupId ||
-      pass.defaultGroupId === pass.additionalGroupId ||
-      !groupIds.includes(pass.additionalGroupId) ||
-      !Array.isArray(pass.removalGroups) ||
-      pass.removalGroups.length !== 2
-    )
+    if (!Array.isArray(pass.removalGroups) || pass.removalGroups.length !== groupIds.length)
       return null;
     for (const id of groupIds) {
       const snapshot = pass.removalGroups.find((group) => group.id === id);
@@ -436,12 +446,7 @@ export function registerRows(data: AttendanceRegister, today = vilniusDate()) {
       rows.set(key, row);
     }
     row.subscriptions.push(subscription);
-    if (
-      subscription.defaultGroupId === data.group.id ||
-      subscription.additionalGroupId === data.group.id
-    ) {
-      row.guest = false;
-    }
+    if (subscriptionGroupIds(subscription).includes(data.group.id)) row.guest = false;
     rowBySubscription.set(subscription.id, row);
   }
   const occurrenceById = new Map(data.occurrences.map((item) => [item.id, item]));

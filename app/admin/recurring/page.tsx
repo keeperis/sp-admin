@@ -39,13 +39,15 @@ import {
 } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import useSWR, { useSWRConfig } from 'swr';
-import { singleVisits } from '@/lib/recurring/attendance-register';
+import { reservationUsageLabel, singleVisits } from '@/lib/recurring/attendance-register';
 import { automaticMakeupNotification } from '@/lib/recurring/automatic-makeup';
 import type { ContactDetails } from '@/lib/recurring/contact-details';
+import type { TimelineReservation } from '@/lib/recurring/participant-timeline';
 import { revalidateRecurringData } from '@/lib/recurring/revalidate';
 import type { SiteKey } from '@/lib/site';
 import { GroupParticipants } from './GroupParticipants';
 import { ManualTransferList } from './ManualTransferList';
+import { ParticipantTimeline } from './ParticipantTimeline';
 import styles from './RecurringAdminPage.module.css';
 import { RecurringCycleWizard } from './RecurringCycleWizard';
 import { SubscriptionContactDetails } from './SubscriptionContactDetails';
@@ -324,7 +326,7 @@ export default function RecurringAdminPage() {
     data: selectedReservationsData,
     error: selectedReservationsError,
     isLoading: isLoadingSelectedReservations,
-  } = useSWR(selectedReservationsApiUrl, fetcher);
+  } = useSWR<{ reservations: TimelineReservation[] }>(selectedReservationsApiUrl, fetcher);
 
   const selectedPlanOptions = selectedSubscription?.lifecycle?.planOptions || [];
   const selectedPlanOption =
@@ -1498,6 +1500,13 @@ export default function RecurringAdminPage() {
           title="Abonemento informacija"
           size="90%"
         >
+          {!isLoadingDetails && selectedSubscription?.subscription && (
+            <ParticipantTimeline
+              reservations={selectedReservations}
+              loading={isLoadingSelectedReservations}
+              error={selectedReservationsError}
+            />
+          )}
           {isLoadingDetails ? (
             <Group justify="center" py="xl">
               <Loader />
@@ -1539,6 +1548,16 @@ export default function RecurringAdminPage() {
                       {recurringGroups.find(
                         (group) => group.id === selectedSubscription.subscription.additionalGroupId,
                       )?.name || '-'}
+                    </Text>
+                  )}
+                  {selectedSubscription.subscription.thirdGroupId && (
+                    <Text>
+                      <strong>Trečioji grupė:</strong>{' '}
+                      {recurringGroups.find(
+                        (group) => group.id === selectedSubscription.subscription.thirdGroupId,
+                      )?.name ||
+                        selectedSubscription.subscription.thirdGroupName ||
+                        '-'}
                     </Text>
                   )}
                   <Text component="div">
@@ -1712,7 +1731,7 @@ export default function RecurringAdminPage() {
                         </Table.Tr>
                       </Table.Thead>
                       <Table.Tbody>
-                        {selectedReservations.map((reservation: any) => {
+                        {selectedReservations.map((reservation) => {
                           const isScheduled = reservation.status === 'scheduled';
                           return (
                             <Table.Tr key={reservation.id}>
@@ -1760,9 +1779,7 @@ export default function RecurringAdminPage() {
                                 </Badge>
                               </Table.Td>
                               <Table.Td>
-                                <Text size="sm">
-                                  {reservation.countsTowardsUsage ? 'Taip' : 'Ne'}
-                                </Text>
+                                <Text size="sm">{reservationUsageLabel(reservation)}</Text>
                               </Table.Td>
                               <Table.Td>
                                 <Text size="sm">{reservation.cancelReason || '-'}</Text>

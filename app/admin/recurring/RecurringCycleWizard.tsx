@@ -1296,8 +1296,8 @@ export function RecurringCycleWizard({
                         onChange={(value) => updatePlan(plan.key, { makeupLimit: numeric(value) })}
                       />
                     </SimpleGrid>
-                    {planGroupDescription(plan) && (
-                      <Alert color="blue">{planGroupDescription(plan)}</Alert>
+                    {planGroupDescription(plan, groups.length) && (
+                      <Alert color="blue">{planGroupDescription(plan, groups.length)}</Alert>
                     )}
                     <SimpleGrid cols={{ base: 1, md: 2 }}>
                       <Switch
@@ -1391,8 +1391,8 @@ export function RecurringCycleWizard({
                           {plan.sessionCount} užsiėmimai · {plan.validityDays} d. · {plan.priceEur}{' '}
                           EUR
                         </Text>
-                        {planGroupDescription(plan) && (
-                          <Text size="sm">{planGroupDescription(plan)}</Text>
+                        {planGroupDescription(plan, groups.length) && (
+                          <Text size="sm">{planGroupDescription(plan, groups.length)}</Text>
                         )}
                       </div>
                     ))}

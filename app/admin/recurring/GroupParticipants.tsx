@@ -215,6 +215,13 @@ function ManualParticipantForm({
   const [partnerId, setPartnerId] = useState(() =>
     previousPartnerGroup(initialGroupId, enrollment?.subscription),
   );
+  const [thirdGroupId, setThirdGroupId] = useState(() =>
+    previousPartnerGroup(initialGroupId, enrollment?.subscription, 1),
+  );
+  const changePartner = (value: string | null) => {
+    setPartnerId(value);
+    setThirdGroupId(null);
+  };
   const submitting = useRef(false);
   const [error, setError] = useState('');
   const form = useForm({
@@ -266,6 +273,7 @@ function ManualParticipantForm({
     form.values.defaultGroupId,
     form.values.startDate,
     partnerId,
+    thirdGroupId,
   );
   const defaultPlan = preferredEnrollmentPlan(availablePlans, enrollment?.subscription.planId);
   const setValues = form.setValues;
@@ -278,7 +286,7 @@ function ManualParticipantForm({
   }, [defaultPlan, group, form.values.planId, setValues]);
 
   const submit = form.onSubmit(async (values) => {
-    if (submitting.current || !plan || !group || (secondGroup && !secondGroup.value)) return;
+    if (submitting.current || !plan || !group || (secondGroup && !secondGroup.ready)) return;
     submitting.current = true;
     setSaving(true);
     onSavingChange(true);
@@ -290,6 +298,7 @@ function ManualParticipantForm({
         body: JSON.stringify({
           ...values,
           ...(secondGroup?.value ? { additionalGroupId: secondGroup.value } : {}),
+          ...(secondGroup?.thirdGroupId ? { thirdGroupId: secondGroup.thirdGroupId } : {}),
           customerName: values.customerName.trim(),
           customerEmail: values.customerEmail.trim().toLowerCase(),
           customerPhone: values.customerPhone.trim(),
@@ -358,7 +367,7 @@ function ManualParticipantForm({
             .map((item) => ({ value: item.id, label: item.nameLt }))}
           {...form.getInputProps('programId')}
           onChange={(value) => {
-            setPartnerId(null);
+            changePartner(null);
             form.setValues({
               programId: value || '',
               defaultGroupId: '',
@@ -378,7 +387,7 @@ function ManualParticipantForm({
           {...form.getInputProps('defaultGroupId')}
           onChange={(value) => {
             const nextGroup = groups.find((item) => item.id === value);
-            setPartnerId(null);
+            changePartner(null);
             form.setValues({
               defaultGroupId: value || '',
               planId: '',
@@ -408,6 +417,7 @@ function ManualParticipantForm({
           {...form.getInputProps('planId')}
           onChange={(value) => {
             const selected = availablePlans.find((item) => item.id === value);
+            setThirdGroupId(null);
             form.setValues({
               planId: value || '',
               priceEur: selected ? enrollmentPrice(selected, group?.singleVisitPriceEur) : '',
@@ -420,7 +430,8 @@ function ManualParticipantForm({
         <AdditionalGroupSelect
           selection={secondGroup}
           disabled={saving || !group}
-          onChange={setPartnerId}
+          onChange={changePartner}
+          onThirdChange={setThirdGroupId}
         />
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <TextInput
@@ -474,7 +485,7 @@ function ManualParticipantForm({
           type="submit"
           loading={saving}
           disabled={
-            !plan || !group || Boolean(plans.error) || Boolean(secondGroup && !secondGroup.value)
+            !plan || !group || Boolean(plans.error) || Boolean(secondGroup && !secondGroup.ready)
           }
         >
           {enrollment
