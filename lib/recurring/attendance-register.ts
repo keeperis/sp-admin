@@ -31,6 +31,7 @@ export type RegisterReservation = {
   coverage?: 'subscription' | 'uncovered';
   countsTowardsUsage?: boolean;
   countedSessionDelta?: number;
+  movedFromDate?: string;
   actualVisitDate?: string | null;
   extraVisitDates?: string[];
   paidVisitIndexes?: number[];
@@ -250,18 +251,40 @@ export function registerPeriodFrames(
   );
 }
 
+const localTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Vilnius',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+// Timestamps without an offset are already Vilnius wall-clock times.
+export function studioTime(iso: string) {
+  return /([zZ]|[+-]\d{2}:?\d{2})$/.test(iso) ? localTime.format(new Date(iso)) : iso.slice(11, 16);
+}
+
+// Only the server can guarantee a seat. Avoid offering a move for a class
+// that has already started or for a visit without an active pass.
+export function canMoveVisit(
+  visit: RegisterReservation,
+  column: RegisterColumn,
+  subscription: ParticipantSubscription | undefined,
+  localNow: string,
+) {
+  return (
+    visit.status === 'scheduled' &&
+    (visit.reservationType === 'default' || visit.reservationType === 'makeup') &&
+    visit.coverage !== 'uncovered' &&
+    visit.countsTowardsUsage !== false &&
+    subscription?.status === 'active' &&
+    subscription.remainingSessions > 0 &&
+    column.occurrence?.status === 'scheduled' &&
+    `${column.date}T${column.time}` > localNow
+  );
+}
+
 function makeupSessionLabel(session: MakeupSession) {
-  // Recurring occurrences may contain Vilnius wall-clock timestamps with no
-  // offset. Do not reinterpret those in the administrator's browser timezone.
-  const time = !/([zZ]|[+-]\d{2}:?\d{2})$/.test(session.startISO)
-    ? session.startISO.slice(11, 16)
-    : new Intl.DateTimeFormat('lt-LT', {
-        timeZone: 'Europe/Vilnius',
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-      }).format(new Date(session.startISO));
-  return `${session.date} ${time} · ${session.groupName}`;
+  return `${session.date} ${studioTime(session.startISO)} · ${session.groupName}`;
 }
 
 export function makeupSourceLabel(source: NonNullable<RegisterReservation['makeupFor']>) {
@@ -309,12 +332,7 @@ export function registerColumns(group: RegisterGroup, occurrences: RegisterOccur
   // Persisted exceptions and cancelled dates must remain visible even when the
   // weekly timetable or effective window has since been edited.
   for (const occurrence of occurrences) {
-    const time = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/Vilnius',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    }).format(new Date(occurrence.startISO));
+    const time = studioTime(occurrence.startISO);
     columns.set(occurrence.date, { date: occurrence.date, time, occurrence });
   }
   return [...columns.values()].sort((a, b) => a.date.localeCompare(b.date));

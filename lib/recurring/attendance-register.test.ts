@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   type AttendanceRegister,
+  canMoveVisit,
   groupMemberRemoval,
   homeGroupLabels,
   makeupProgressLabel,
@@ -752,4 +753,25 @@ test('three home groups share a removal snapshot across renewals in a different 
       );
     }
   }
+});
+
+test('moves are available for upcoming bookings only, using Vilnius wall time', () => {
+  const local = { ...occurrence, startISO: '2026-09-19T10:30' };
+  const column = registerColumns(group, [local]).find((item) => item.occurrence)!;
+  assert.equal(column.time, '10:30');
+  const before = '2026-09-19T10:29';
+  const visit = reservation('s1');
+  const pass = member('s1');
+  assert.equal(canMoveVisit(visit, column, pass, before), true);
+  assert.equal(canMoveVisit({ ...visit, reservationType: 'makeup' }, column, pass, before), true);
+  assert.equal(canMoveVisit(visit, column, pass, '2026-09-19T10:30'), false);
+  assert.equal(canMoveVisit(visit, column, pass, '2026-09-20T09:00'), false);
+  assert.equal(canMoveVisit(visit, column, { ...pass, status: 'paused' }, before), false);
+  assert.equal(canMoveVisit(visit, column, { ...pass, remainingSessions: 0 }, before), false);
+  assert.equal(
+    canMoveVisit(visit, { ...column, occurrence: { ...local, status: 'cancelled' } }, pass, before),
+    false,
+  );
+  assert.equal(canMoveVisit({ ...visit, status: 'attended' }, column, pass, before), false);
+  assert.equal(canMoveVisit({ ...visit, coverage: 'uncovered' }, column, pass, before), false);
 });

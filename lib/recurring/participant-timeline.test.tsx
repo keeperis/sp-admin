@@ -51,6 +51,7 @@ function renderCalendar(reservations: TimelineReservation[], subscriptions = [pa
   const html = renderToStaticMarkup(
     <MantineProvider>
       <ParticipantTimeline
+        site="yoga"
         reservations={reservations}
         subscriptions={subscriptions}
         loading={false}
@@ -382,10 +383,23 @@ test('empty, loading and failed requests never display a stale calendar', () => 
   ]) {
     const html = renderToStaticMarkup(
       <MantineProvider>
-        <ParticipantTimeline {...props} subscriptions={[pass]} />
+        <ParticipantTimeline site="yoga" {...props} subscriptions={[pass]} />
       </MantineProvider>,
     );
     assert.doesNotMatch(html, /<table\b|Antradienio grupė/);
     if (props.error) assert.match(html, /Nepavyko įkelti/);
   }
+});
+
+test('a transferred visit opens the shared action menu and identifies the original booking', () => {
+  const moved = visit('moved', '2027-01-21', {
+    movedFromDate: '2027-01-03',
+    updatedAt: '2027-01-02T09:00:00.000Z',
+  });
+  const { table, rows } = renderCalendar([moved]);
+  assert.match(table, /aria-haspopup="menu"/);
+  assert.match(table, /↔/);
+  assert.match(rows[0].cells[0][0].label, /Perkelta iš 2027-01-03/);
+  const readonly = renderCalendar([{ ...moved, updatedAt: undefined }]);
+  assert.doesNotMatch(readonly.table, /aria-haspopup="menu"/);
 });

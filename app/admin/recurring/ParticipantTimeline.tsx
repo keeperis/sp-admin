@@ -6,12 +6,15 @@ import useSWR from 'swr';
 import { REGISTER_MARKS } from '@/lib/recurring/attendance-register';
 import {
   type CalendarEntry,
+  calendarTarget,
   participantCalendar,
   type TimelineReservation,
 } from '@/lib/recurring/participant-timeline';
 import { type ParticipantSubscription, vilniusDate } from '@/lib/recurring/participants';
 import type { SiteKey } from '@/lib/site';
+import { AttendanceCell } from './AttendanceCell';
 import styles from './GroupAttendanceTable.module.css';
+import { useAttendanceActions } from './useAttendanceActions';
 
 const weekdays = ['Sk', 'Pr', 'An', 'Tr', 'Kt', 'Pn', 'Št'];
 
@@ -33,25 +36,33 @@ function GroupTime({ name, time }: { name: string; time: string }) {
   );
 }
 
-function VisitButton({
+function visitButton({
   entry,
   active,
+  busy,
   onSelect,
 }: {
   entry: CalendarEntry;
   active: boolean;
+  busy: boolean;
   onSelect: () => void;
 }) {
   const { visit, mark, single } = entry;
-  const moved = visit.reservationType === 'makeup' || visit.makeup || visit.actualVisitDate;
+  const moved =
+    visit.movedFromDate ||
+    visit.reservationType === 'makeup' ||
+    visit.makeup ||
+    visit.actualVisitDate;
   return (
     <button
       type="button"
+      key={entry.id}
       className={styles.mark}
       data-tone={mark.tone}
       data-uncovered={visit.coverage === 'uncovered' && !single?.paid}
       aria-label={entry.details}
       title={entry.details}
+      disabled={busy}
       aria-pressed={active}
       onClick={onSelect}
     >
@@ -98,19 +109,51 @@ function CalendarLegend() {
 }
 
 export function ParticipantTimeline({
+  site,
+  onRefresh,
+  onViewParticipant,
   reservations = [],
   subscriptions,
   loading,
   error,
 }: {
+  site: SiteKey;
+  onRefresh?: () => Promise<void>;
+  onViewParticipant?: (id: string) => Promise<void>;
   reservations?: TimelineReservation[];
   subscriptions: ParticipantSubscription[];
   loading: boolean;
   error?: Error;
 }) {
+  const { cellActions, saving, dialogs, alerts } = useAttendanceActions(site, onRefresh);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const { entries, columns, months, rows } = participantCalendar(reservations, subscriptions);
   const selected = entries.find((entry) => entry.id === selectedId);
+  const renderVisit = (entry: CalendarEntry) => {
+    const target = calendarTarget(entry, reservations, subscriptions);
+    const button = visitButton({
+      entry,
+      active: selectedId === entry.id,
+      busy: saving,
+      onSelect: () => setSelectedId(selectedId === entry.id ? null : entry.id),
+    });
+    if (!target) return button;
+    return (
+      <AttendanceCell
+        key={entry.id}
+        {...cellActions(target.groupId)}
+        row={target.row}
+        column={target.column}
+        reservation={entry.visit}
+        calendar={{
+          button,
+          visitIndex: entry.visitIndex,
+          onDetails: () => setSelectedId(entry.id),
+        }}
+        onViewParticipant={onViewParticipant}
+      />
+    );
+  };
   const today = vilniusDate();
   const payment =
     subscriptions.length === 1 &&
@@ -129,6 +172,8 @@ export function ParticipantTimeline({
           </Text>
         )}
       </Group>
+      {alerts}
+      {dialogs}
       {error ? (
         <Alert color="red">{error.message}</Alert>
       ) : loading ? (
@@ -195,16 +240,7 @@ export function ParticipantTimeline({
                           data-period-start={frame?.start}
                           data-period-end={frame?.end}
                         >
-                          {row.cells.get(date)?.map((entry) => (
-                            <VisitButton
-                              key={entry.id}
-                              entry={entry}
-                              active={selectedId === entry.id}
-                              onSelect={() =>
-                                setSelectedId(selectedId === entry.id ? null : entry.id)
-                              }
-                            />
-                          ))}
+                          {row.cells.get(date)?.map(renderVisit)}
                         </td>
                       );
                     })}
@@ -246,9 +282,11 @@ export function ParticipantTimeline({
 // actions stay scoped to the individual pass chosen below this list.
 export function ParticipantPeriodTimeline({
   site,
+  onViewParticipant,
   subscriptions,
 }: {
   site: SiteKey;
+  onViewParticipant: (id: string) => Promise<void>;
   subscriptions: ParticipantSubscription[];
 }) {
   const ids = [...new Set(subscriptions.map((item) => item.id))].sort();
@@ -271,6 +309,8 @@ export function ParticipantPeriodTimeline({
   );
   return (
     <ParticipantTimeline
+      site={site}
+      onViewParticipant={onViewParticipant}
       subscriptions={subscriptions}
       reservations={data}
       loading={isLoading}

@@ -65,15 +65,28 @@ test('recurring refresh keeps loaded data until all background requests finish',
   assert.deepEqual(cleared, [], 'mounted registers must never receive an empty cache');
 });
 
-test('payment, attendance and participant removal handlers preserve the recurring cache during refresh', () => {
-  const source = readFileSync(
-    new URL('../../app/admin/recurring/GroupAttendanceTable.tsx', import.meta.url),
-    'utf8',
+test('both calendars share one write lock and refresh even on a conflicting edit', () => {
+  const component = (name: string) =>
+    readFileSync(new URL(`../../app/admin/recurring/${name}.tsx`, import.meta.url), 'utf8');
+  const source = component('useAttendanceActions');
+  const group = component('GroupAttendanceTable');
+  const calendar = component('ParticipantTimeline');
+  assert.match(
+    source,
+    /await write\(\)[\s\S]*?finally \{[\s\S]*?revalidateRecurringData\(refresh\), afterChange\?\.\(\)/,
   );
-  assert.match(source, /const finishSave = async [\s\S]*?await revalidateRecurringData\(refresh\)/);
-  for (const action of ['recordAttendance', 'removeMember', 'markPaid']) {
-    const handler = source.split(`const ${action} = async`)[1]?.split('\n  };')[0];
-    assert.match(handler || '', /finally \{\s*await finishSave\(\)/);
+  assert.match(source, /finally \{\s*saveLock\.current = false/);
+  for (const [componentSource, action] of [
+    [source, 'recordAttendance'],
+    [source, 'markPaid'],
+    [group, 'removeMember'],
+  ]) {
+    const handler = componentSource.split(`const ${action} = async`)[1]?.split('\n  };')[0];
+    assert.match(handler || '', /await runSave\(/);
   }
+  assert.match(source, /onSave=\{\(write\) =>\s*runSave\(/);
+  assert.match(group, /useAttendanceActions\(site\)/);
+  assert.match(calendar, /useAttendanceActions\(site, onRefresh\)/);
+  assert.match(calendar, /cellActions\(target.groupId\)/);
   assert.doesNotMatch(source, /await refresh\(/);
 });

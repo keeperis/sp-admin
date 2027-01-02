@@ -57,7 +57,8 @@ test('participant names use filtered passes for direct opening and the multi-per
   );
   assert.match(source, /row\.subscriptions\.length === 1 && subscriptions\.length === 1/);
   assert.match(source, /void onViewParticipant\(subscriptions\[0\]\.id\)/);
-  assert.match(source, /setSelectedParticipant\(row\)/);
+  assert.match(source, /setSelectedKey\(row\.key\)/);
+  assert.match(source, /rows\.find\(\(row\) => row.key === selectedKey\)/);
   assert.match(
     source,
     /<ParticipantPeriodTimeline\s+site=\{site\}\s+subscriptions=\{selectedParticipant\.subscriptions\}/,

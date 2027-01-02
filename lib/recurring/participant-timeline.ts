@@ -1,11 +1,14 @@
 import {
   makeupProgressLabel,
+  type RegisterColumn,
   type RegisterReservation,
+  type RegisterRow,
   registerMonths,
   registerPeriodFrames,
   reservationMark,
   reservationPaymentLabel,
   singleVisits,
+  studioTime,
   unchargedNoShow,
 } from './attendance-register';
 import { type ParticipantSubscription, participantStatusLabels, vilniusDate } from './participants';
@@ -17,26 +20,13 @@ export type TimelineReservation = RegisterReservation & {
   group: { id?: string; name: string; startTime: string; weekday?: number } | null;
 };
 
-// Unzoned occurrence timestamps already represent the studio's local time.
-const vilniusTime = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Vilnius',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-});
-
-function occurrenceTime(visit: TimelineReservation) {
-  const iso = visit.occurrence?.startISO;
-  if (!iso) return visit.group?.startTime ?? '';
-  if (!/([zZ]|[+-]\d{2}:?\d{2})$/.test(iso)) return iso.slice(11, 16);
-  return vilniusTime.format(new Date(iso));
-}
-
 export function participantTimeline(reservations: TimelineReservation[]) {
   return reservations
     .flatMap((visit) => {
       const scheduledDate = visit.occurrence?.date ?? '';
-      const slotTime = occurrenceTime(visit);
+      const slotTime = visit.occurrence?.startISO
+        ? studioTime(visit.occurrence.startISO)
+        : (visit.group?.startTime ?? '');
       const cancelled = visit.status === 'scheduled' && visit.occurrence?.status === 'cancelled';
       const status = cancelled ? 'cancelled' : visit.status;
       const attended = status === 'attended';
@@ -47,6 +37,7 @@ export function participantTimeline(reservations: TimelineReservation[]) {
       return dates.map((date, index) => {
         const actualDate = date !== scheduledDate || index > 0;
         const notes = [];
+        if (visit.movedFromDate) notes.push(`Perkelta iš ${visit.movedFromDate}`);
         if (visit.reservationType === 'makeup') notes.push('Pakaitinis užsiėmimas');
         if (index > 0) notes.push('Papildomas apsilankymas');
         if (visit.coverage === 'uncovered') notes.push('Be abonemento');
@@ -54,14 +45,14 @@ export function participantTimeline(reservations: TimelineReservation[]) {
           notes.push('Užsiėmimas nenurašytas');
           if (visit.makeup?.date) notes.push(makeupProgressLabel(visit.makeup));
         }
-        if (actualDate && scheduledDate)
-          notes.push(`Planuota ${scheduledDate} ${occurrenceTime(visit)}`);
+        if (actualDate && scheduledDate) notes.push(`Planuota ${scheduledDate} ${slotTime}`);
         return {
           id: `${visit.id}-${index}`,
           date,
           time: actualDate ? '' : slotTime,
           slotTime,
           visit,
+          visitIndex: index,
           single: singles[index],
           group: visit.group?.name || 'Grupė nenurodyta',
           status,
@@ -161,4 +152,50 @@ export function participantCalendar(
     return { ...row, frames: registerPeriodFrames({ subscriptions, cells }, columns) };
   });
   return { entries, columns, months, rows };
+}
+
+// A changed attendance date or an extra checkmark is still edited against the
+// original booking. Never fall back to a blank register cell or the home group.
+export function calendarTarget(
+  entry: CalendarEntry,
+  reservations: TimelineReservation[],
+  subscriptions: ParticipantSubscription[],
+): { groupId: string; row: RegisterRow; column: RegisterColumn } | null {
+  const { visit, slotTime } = entry;
+  const { occurrence, group, occurrenceId } = visit;
+  const groupId = visit.groupId || group?.id;
+  const pass = subscriptions.find((item) => item.id === visit.subscriptionId);
+  if (
+    !visit.id ||
+    !visit.updatedAt ||
+    !occurrenceId ||
+    !occurrence?.date ||
+    !groupId ||
+    (group?.id && group.id !== groupId) ||
+    !pass
+  )
+    return null;
+  const cell = reservations.filter(
+    (item) =>
+      (item.groupId || item.group?.id) === groupId && item.occurrence?.date === occurrence.date,
+  );
+  return {
+    groupId,
+    column: {
+      date: occurrence.date,
+      time: slotTime,
+      occurrence: { ...occurrence, id: occurrenceId },
+    },
+    row: {
+      key: pass.participantId || pass.id,
+      name: pass.customerName,
+      email: pass.customerEmail,
+      guest:
+        groupId !== pass.defaultGroupId &&
+        groupId !== pass.additionalGroupId &&
+        groupId !== pass.thirdGroupId,
+      subscriptions,
+      cells: new Map([[occurrence.date, cell]]),
+    },
+  };
 }

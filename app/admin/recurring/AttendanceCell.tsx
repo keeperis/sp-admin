@@ -4,6 +4,7 @@ import { Menu, Tooltip } from '@mantine/core';
 import {
   IconArrowBackUp,
   IconCalendar,
+  IconCalendarEvent,
   IconCalendarPlus,
   IconCash,
   IconCheck,
@@ -12,6 +13,7 @@ import {
   IconUser,
   IconX,
 } from '@tabler/icons-react';
+import type { ReactElement } from 'react';
 import {
   type ActualVisitDateChange,
   type AttendanceCorrection,
@@ -21,6 +23,7 @@ import {
   type SingleVisitPayment,
 } from '@/lib/recurring/attendance-correction';
 import {
+  canMoveVisit,
   makeupProgressLabel,
   makeupSourceLabel,
   manualAttendanceSubscription,
@@ -34,6 +37,7 @@ import {
 } from '@/lib/recurring/attendance-register';
 import type { ParticipantEnrollment, ParticipantSubscription } from '@/lib/recurring/participants';
 import styles from './GroupAttendanceTable.module.css';
+import type { MoveVisitRequest } from './MoveVisitDialog';
 
 export type AttendanceChange = {
   subscriptionId: string;
@@ -70,6 +74,9 @@ export function AttendanceCell({
   onMarkPaid,
   onRequestPayment,
   onOpen,
+  onRequestMove,
+  localNow,
+  calendar,
 }: {
   row: RegisterRow;
   column: RegisterColumn;
@@ -77,10 +84,13 @@ export function AttendanceCell({
   busy: boolean;
   onRecord: (change: AttendanceChange | ExtraVisitChange | ActualVisitDateChange) => Promise<void>;
   onRequestDate: (request: VisitDateRequest) => void;
-  onViewParticipant: (id: string) => Promise<void>;
+  onViewParticipant?: (id: string) => Promise<void>;
   onEnroll?: (enrollment: ParticipantEnrollment) => void;
   onCorrect: (change: AttendanceCorrection, name: string) => void;
   onOpen?: () => void;
+  onRequestMove: (request: MoveVisitRequest) => void;
+  localNow: string;
+  calendar?: { button: ReactElement; visitIndex: number; onDetails: () => void };
   onRequestPayment?: (request: SinglePaymentRequest) => void;
   onMarkPaid?: (subscriptionId: string) => Promise<void>;
 }) {
@@ -88,7 +98,7 @@ export function AttendanceCell({
     ? row.subscriptions.find((item) => item.id === reservation.subscriptionId)
     : manualAttendanceSubscription(row, column.date);
   const mark = reservation ? reservationMark(reservation, column.occurrence, subscription) : null;
-  const moved = reservation?.reservationType === 'makeup';
+  const moved = reservation?.reservationType === 'makeup' || reservation?.movedFromDate;
   const replacement = reservation?.makeup;
   const noDebit = reservation && unchargedNoShow(reservation);
   const source = moved ? reservation.makeupFor : null;
@@ -109,7 +119,11 @@ export function AttendanceCell({
       : null;
   const extraTarget =
     uncovered || reservation?.countsTowardsUsage !== false ? attendedTarget : null;
-  const canEditDate = attendedTarget && !singles[0]?.paid;
+  const canEditDate = attendedTarget && !singles[0]?.paid && !calendar?.visitIndex;
+  const canRemoveExtra = !calendar || calendar.visitIndex === extraDates.length;
+  const moveVersion = reservation?.updatedAt;
+  const canMove =
+    reservation && moveVersion && canMoveVisit(reservation, column, subscription, localNow);
   const actualVisitDate = reservation?.status === 'attended' ? reservation.actualVisitDate : null;
   const cell = row.cells.get(column.date) || [];
   const attended = cell.filter((item) => item.status === 'attended');
@@ -142,7 +156,7 @@ export function AttendanceCell({
   const periodLabel = subscription
     ? `${subscription.totalSessions === 1 ? 'Vienas apsilankymas' : 'Abonemento periodas'}: ${subscription.validFrom} – ${subscription.validUntil}`
     : '';
-  const label = `${row.name} · ${column.date} ${column.time} · ${replacement && reservation?.status === 'cancelled_early' ? 'Atšaukta laiku' : mark?.label || 'Rezervacijos nėra'}${noDebit ? ' · Užsiėmimas nenurašytas' : ''}${actualVisitDate ? ` · Atvyko kitu laiku: ${actualVisitDate}` : ''}${!uncovered && extraDates.length ? ` · Papildomi apsilankymai: ${extraDates.join(', ')}` : ''}${moved ? ' · Perkeltas užsiėmimas' : ''}${replacement ? ` · ${makeupProgressLabel(replacement)}` : ''}${source ? ` · ${makeupSourceLabel(source)}` : ''}${uncovered ? ' · Be abonemento' : ''}${singles.length ? ` · Vienkartiniai apsilankymai · ${singles.map((visit) => visit.label).join(' · ')}` : ''}${paymentLabel ? ` · ${paymentLabel} · ${periodLabel}` : ''}`;
+  const label = `${row.name} · ${column.date} ${column.time} · ${replacement && reservation?.status === 'cancelled_early' ? 'Atšaukta laiku' : mark?.label || 'Rezervacijos nėra'}${noDebit ? ' · Užsiėmimas nenurašytas' : ''}${actualVisitDate ? ` · Atvyko kitu laiku: ${actualVisitDate}` : ''}${!uncovered && extraDates.length ? ` · Papildomi apsilankymai: ${extraDates.join(', ')}` : ''}${reservation?.movedFromDate ? ` · Perkelta iš ${reservation.movedFromDate}` : moved ? ' · Perkeltas užsiėmimas' : ''}${replacement ? ` · ${makeupProgressLabel(replacement)}` : ''}${source ? ` · ${makeupSourceLabel(source)}` : ''}${uncovered ? ' · Be abonemento' : ''}${singles.length ? ` · Vienkartiniai apsilankymai · ${singles.map((visit) => visit.label).join(' · ')}` : ''}${paymentLabel ? ` · ${paymentLabel} · ${periodLabel}` : ''}`;
   const record = async (result: AttendanceChange['result'], date?: string) => {
     if (!subscription) return;
     await onRecord({
@@ -169,65 +183,67 @@ export function AttendanceCell({
   return (
     <Menu withinPortal position="bottom" withArrow width={250} onOpen={onOpen}>
       <Menu.Target>
-        <button
-          type="button"
-          className={styles.mark}
-          data-tone={mark?.tone || 'empty'}
-          data-uncovered={uncovered}
-          data-singles={singles.length > 0}
-          data-multiple={extraDates.length > 0}
-          title={label}
-          aria-label={label}
-          disabled={busy || !subscription || (!reservation && !canRecord)}
-        >
-          {singles.map((visit) => (
-            <Tooltip key={visit.index} label={visit.label} withArrow withinPortal>
-              <span
-                className={styles.singleVisit}
-                data-single-paid={visit.paid}
-                aria-hidden="true"
-                title=""
-              >
-                <span className={styles.attendanceCheck}>✓</span>
-                <small>{visit.paid ? '1' : '€'}</small>
-              </span>
-            </Tooltip>
-          ))}
-          {!singles.length &&
-            (reservation?.status === 'attended' ? (
-              <Tooltip label={actualVisitDate} disabled={!actualVisitDate} withArrow withinPortal>
+        {calendar?.button ?? (
+          <button
+            type="button"
+            className={styles.mark}
+            data-tone={mark?.tone || 'empty'}
+            data-uncovered={uncovered}
+            data-singles={singles.length > 0}
+            data-multiple={extraDates.length > 0}
+            title={label}
+            aria-label={label}
+            disabled={busy || !subscription || (!reservation && !canRecord)}
+          >
+            {singles.map((visit) => (
+              <Tooltip key={visit.index} label={visit.label} withArrow withinPortal>
                 <span
-                  className={styles.attendanceCheck}
-                  title={actualVisitDate ? '' : undefined}
+                  className={styles.singleVisit}
+                  data-single-paid={visit.paid}
                   aria-hidden="true"
+                  title=""
                 >
-                  {mark?.symbol}
-                </span>
-              </Tooltip>
-            ) : (
-              mark?.symbol
-            ))}
-          {!uncovered &&
-            extraDates.map((date, index) => (
-              <Tooltip
-                key={`${reservation?.id}-extra-${index + 1}`}
-                label={date}
-                withArrow
-                withinPortal
-              >
-                <span className={styles.attendanceCheck} title="" aria-hidden="true">
-                  ✓
+                  <span className={styles.attendanceCheck}>✓</span>
+                  <small>{visit.paid ? '1' : '€'}</small>
                 </span>
               </Tooltip>
             ))}
-          {(moved || replacement) && <small>↔</small>}
-          {uncovered && !singles.length && <small>€</small>}
-          {!reservation && (
-            <span className={styles.emptyHint} aria-hidden="true">
-              +
-            </span>
-          )}
-        </button>
+            {!singles.length &&
+              (reservation?.status === 'attended' ? (
+                <Tooltip label={actualVisitDate} disabled={!actualVisitDate} withArrow withinPortal>
+                  <span
+                    className={styles.attendanceCheck}
+                    title={actualVisitDate ? '' : undefined}
+                    aria-hidden="true"
+                  >
+                    {mark?.symbol}
+                  </span>
+                </Tooltip>
+              ) : (
+                mark?.symbol
+              ))}
+            {!uncovered &&
+              extraDates.map((date, index) => (
+                <Tooltip
+                  key={`${reservation?.id}-extra-${index + 1}`}
+                  label={date}
+                  withArrow
+                  withinPortal
+                >
+                  <span className={styles.attendanceCheck} title="" aria-hidden="true">
+                    ✓
+                  </span>
+                </Tooltip>
+              ))}
+            {(moved || replacement) && <small>↔</small>}
+            {uncovered && !singles.length && <small>€</small>}
+            {!reservation && (
+              <span className={styles.emptyHint} aria-hidden="true">
+                +
+              </span>
+            )}
+          </button>
+        )}
       </Menu.Target>
       <Menu.Dropdown>
         {!reservation && canRecord && onEnroll && subscription && (
@@ -250,7 +266,7 @@ export function AttendanceCell({
         {attendedTarget &&
           onRequestPayment &&
           singles
-            .filter((visit) => !visit.paid)
+            .filter((visit) => !visit.paid && (!calendar || visit.index === calendar.visitIndex))
             .map((visit) => (
               <Menu.Item
                 key={visit.index}
@@ -316,6 +332,23 @@ export function AttendanceCell({
             <Menu.Divider />
           </>
         )}
+        {canMove && (
+          <Menu.Item
+            leftSection={<IconCalendarEvent size={16} />}
+            onClick={() =>
+              onRequestMove({
+                reservationId: reservation.id,
+                subscriptionId: reservation.subscriptionId,
+                expectedUpdatedAt: moveVersion,
+                name: row.name,
+                date: column.date,
+                time: column.time,
+              })
+            }
+          >
+            Perkelti apsilankymą
+          </Menu.Item>
+        )}
         {canEditDate && (
           <Menu.Item leftSection={<IconCalendar size={16} />} onClick={openActualDate}>
             {actualVisitDate ? `Keisti apsilankymo datą (${actualVisitDate})` : 'Atvyko kitu laiku'}
@@ -362,7 +395,7 @@ export function AttendanceCell({
               Pridėti papildomą apsilankymą
             </Menu.Item>
           )}
-        {extraTarget && extraDates.length > 0 && !singles.at(-1)?.paid && (
+        {extraTarget && canRemoveExtra && extraDates.length > 0 && !singles.at(-1)?.paid && (
           <Menu.Item
             leftSection={<IconArrowBackUp size={16} />}
             onClick={() => void onRecord({ ...extraTarget, action: 'remove_extra' })}
@@ -378,12 +411,20 @@ export function AttendanceCell({
             <Menu.Divider />
           </>
         )}
-        <Menu.Item
-          leftSection={<IconUser size={16} />}
-          onClick={() => subscription && void onViewParticipant(subscription.id)}
-        >
-          Dalyvio informacija
-        </Menu.Item>
+        {onViewParticipant ? (
+          <Menu.Item
+            leftSection={<IconUser size={16} />}
+            onClick={() => subscription && void onViewParticipant(subscription.id)}
+          >
+            Dalyvio informacija
+          </Menu.Item>
+        ) : (
+          calendar && (
+            <Menu.Item leftSection={<IconCalendar size={16} />} onClick={calendar.onDetails}>
+              Apsilankymo informacija
+            </Menu.Item>
+          )
+        )}
       </Menu.Dropdown>
     </Menu>
   );

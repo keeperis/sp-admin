@@ -22,6 +22,7 @@ test('attendance menu contains actions and separators only, without informationa
     'Apmokėjo už visą periodą',
     'Atvyko',
     'Atvyko kitu laiku',
+    'Perkelti apsilankymą',
     'Neatvyko',
     'Atšaukti dalyvavimo žymą',
     'Atšaukti neatvykimo žymą',

@@ -12,7 +12,6 @@ import {
   Paper,
   Stack,
   Text,
-  TextInput,
   Title,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
@@ -23,14 +22,8 @@ import {
   IconPlus,
   IconTrash,
 } from '@tabler/icons-react';
-import { useRef, useState } from 'react';
-import useSWR, { useSWRConfig } from 'swr';
-import {
-  type ActualVisitDateChange,
-  type AttendanceCorrection,
-  attendanceCorrectionMessage,
-  type ExtraVisitChange,
-} from '@/lib/recurring/attendance-correction';
+import { useState } from 'react';
+import useSWR from 'swr';
 import {
   type AttendanceRegister,
   groupMemberRemoval,
@@ -44,24 +37,18 @@ import {
   registerRows,
   reservedMembershipCount,
 } from '@/lib/recurring/attendance-register';
-import { automaticMakeupNotification } from '@/lib/recurring/automatic-makeup';
 import {
   type ParticipantEnrollment,
   participantStatusLabels,
   selectableParticipantSubscriptions,
   vilniusDate,
 } from '@/lib/recurring/participants';
-import { revalidateRecurringData } from '@/lib/recurring/revalidate';
 import type { SiteKey } from '@/lib/site';
-import {
-  AttendanceCell,
-  type AttendanceChange,
-  type SinglePaymentRequest,
-  type VisitDateRequest,
-} from './AttendanceCell';
+import { AttendanceCell } from './AttendanceCell';
 import styles from './GroupAttendanceTable.module.css';
 import { GroupMembershipEditor } from './GroupMembershipEditor';
 import { ParticipantPeriodTimeline } from './ParticipantTimeline';
+import { useAttendanceActions } from './useAttendanceActions';
 
 function removalScope(removal: ReturnType<typeof groupMemberRemoval>) {
   if (removal?.groups?.length === 3) return 'iš visų trijų grupių';
@@ -130,110 +117,14 @@ function GroupAttendanceContent({
     `/api/admin/recurring/groups/${group.id}/attendance?${new URLSearchParams({ site })}`,
     fetcher,
   );
-  const [selectedParticipant, setSelectedParticipant] = useState<RegisterRow | null>(null);
-  const { mutate: refresh } = useSWRConfig();
-  const [saving, setSaving] = useState(false);
-  const saveLock = useRef(false);
-  // Keep the previous success toast from covering the next visit menu on narrow screens.
-  const visitNoticeId = `single-visit-${group.id}`;
-  const dismissVisitNotice = () => notifications.hide(visitNoticeId);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [makeupWarning, setMakeupWarning] = useState<string | null>(null);
-  const [pendingRemoval, setPendingRemoval] = useState<{
-    change: AttendanceCorrection;
-    name: string;
-  } | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const { cellActions, saving, runSave, saveError, setSaveError, alerts, dialogs } =
+    useAttendanceActions(site);
+  const actions = cellActions(group.id);
   const [pendingMember, setPendingMember] = useState<ReturnType<typeof groupMemberRemoval>>(null);
-  const [pendingPayment, setPendingPayment] = useState<SinglePaymentRequest | null>(null);
-  const [pendingVisitDate, setPendingVisitDate] = useState<VisitDateRequest | null>(null);
-  const [visitDate, setVisitDate] = useState('');
-  const requestVisitDate = (request: VisitDateRequest) => {
-    setVisitDate(request.initialDate || '');
-    setSaveError(null);
-    setPendingVisitDate(request);
-  };
-  const finishSave = async () => {
-    try {
-      await revalidateRecurringData(refresh);
-    } catch {
-      setSaveError(
-        (previous) => previous || 'Nepavyko atnaujinti lentelės. Įkelkite puslapį iš naujo.',
-      );
-    } finally {
-      saveLock.current = false;
-      setSaving(false);
-    }
-  };
-  const recordAttendance = async (
-    change:
-      | AttendanceChange
-      | AttendanceCorrection
-      | ExtraVisitChange
-      | ActualVisitDateChange
-      | SinglePaymentRequest['change'],
-  ) => {
-    if (saveLock.current) return;
-    saveLock.current = true;
-    setSaving(true);
-    setSaveError(null);
-    setMakeupWarning(null);
-    try {
-      const response = await fetch(
-        `/api/admin/recurring/groups/${group.id}/attendance?${new URLSearchParams({ site })}`,
-        {
-          method: 'action' in change ? 'PATCH' : 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-          body: JSON.stringify(change),
-        },
-      );
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Nepavyko išsaugoti lankymo.');
-      const missingSeat =
-        result.action === 'remove_extra' && result.displacedDate && !result.restoredDate;
-      notifications.show({
-        id: result.coverage === 'uncovered' ? visitNoticeId : undefined,
-        color: missingSeat ? 'yellow' : 'green',
-        title:
-          result.action === 'mark_single_paid'
-            ? 'Apmokėjimas pažymėtas'
-            : 'action' in change && change.action !== 'add_extra'
-              ? 'Apsilankymas pataisytas'
-              : 'Lankymas išsaugotas',
-        message:
-          'action' in change
-            ? attendanceCorrectionMessage(result)
-            : result.coverage === 'uncovered'
-              ? 'Pažymėta be abonemento. Apmokėjimas nesuregistruotas, abonemento likutis nekeistas.'
-              : change.result === 'attended'
-                ? 'Dalyvis atvyko.'
-                : 'Dalyvis neatvyko.',
-      });
-      setPendingVisitDate(null);
-      setPendingPayment(null);
-      if ('action' in change) setPendingRemoval(null);
-      const makeupNotice = automaticMakeupNotification(result.automaticMakeup);
-      if (makeupNotice) {
-        notifications.show(makeupNotice);
-        if (makeupNotice.color === 'yellow') setMakeupWarning(makeupNotice.message);
-      }
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Nepavyko išsaugoti lankymo.');
-    } finally {
-      await finishSave();
-    }
-  };
-  const correctAttendance = (change: AttendanceCorrection, name: string) => {
-    if (change.action === 'remove') {
-      setSaveError(null);
-      setPendingRemoval({ change, name });
-    } else void recordAttendance(change);
-  };
   const removeMember = async () => {
-    if (!pendingMember || saveLock.current) return;
-    saveLock.current = true;
-    setSaving(true);
-    setSaveError(null);
-    try {
+    if (!pendingMember) return;
+    await runSave(async () => {
       const response = await fetch(
         `/api/admin/recurring/groups/${group.id}/membership?${new URLSearchParams({ site })}`,
         {
@@ -250,47 +141,13 @@ function GroupAttendanceContent({
         title: `Dalyvis pašalintas ${removalScope(pendingMember)}`,
         message: `${pendingMember.name} · ${pendingMember.groups?.map((item) => item.name).join(' · ') ?? group.name}`,
       });
-    } catch (error) {
-      setSaveError(
-        error instanceof Error ? error.message : 'Nepavyko pašalinti dalyvio iš grupės.',
-      );
-    } finally {
-      await finishSave();
-    }
-  };
-  const markPaid = async (subscriptionId: string) => {
-    if (saveLock.current) return;
-    saveLock.current = true;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const response = await fetch(
-        `/api/admin/recurring/subscriptions/${subscriptionId}/mark-paid?${new URLSearchParams({ site })}`,
-        {
-          method: 'POST',
-          headers: { 'X-Requested-With': 'XMLHttpRequest' },
-        },
-      );
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Nepavyko patvirtinti apmokėjimo.');
-      notifications.show({
-        color: 'green',
-        title: 'Apmokėjimas pažymėtas',
-        message:
-          result.subscription.totalSessions === 1
-            ? 'Apmokėtas vienas apsilankymas.'
-            : 'Apmokėtas visas abonemento periodas. Lankymo žymos nepakeistos.',
-      });
-    } catch (error) {
-      setSaveError(error instanceof Error ? error.message : 'Nepavyko patvirtinti apmokėjimo.');
-    } finally {
-      await finishSave();
-    }
+    });
   };
   const columns = data ? registerColumns(data.group, data.occurrences) : [];
   const months = registerMonths(columns);
   const today = vilniusDate();
   const rows = data ? registerRows(data, today) : [];
+  const selectedParticipant = selectedKey ? rows.find((row) => row.key === selectedKey) : undefined;
   const reservedSeats = Math.max(
     data?.seats?.reservedCount || 0,
     reservedMembershipCount(data?.memberships || [], today, group.effectiveUntil),
@@ -303,7 +160,7 @@ function GroupAttendanceContent({
     if (row.subscriptions.length === 1 && subscriptions.length === 1) {
       void onViewParticipant(subscriptions[0].id);
     } else {
-      setSelectedParticipant(row);
+      setSelectedKey(row.key);
     }
   };
 
@@ -351,21 +208,7 @@ function GroupAttendanceContent({
             </Text>
           </Group>
         )}
-        {saveError && (
-          <Alert
-            color="red"
-            title="Veiksmo nepavyko užbaigti"
-            withCloseButton
-            onClose={() => setSaveError(null)}
-          >
-            {saveError}
-          </Alert>
-        )}
-        {makeupWarning && (
-          <Alert color="yellow" title="Lankymas išsaugotas – pakaitinis vizitas">
-            {makeupWarning}
-          </Alert>
-        )}
+        {alerts}
         {error ? (
           <Alert color="red" title="Nepavyko įkelti dalyvių">
             {error.message}
@@ -503,16 +346,7 @@ function GroupAttendanceContent({
                                     row={row}
                                     column={column}
                                     reservation={reservation}
-                                    busy={saving}
-                                    onRecord={recordAttendance}
-                                    onRequestDate={requestVisitDate}
-                                    onCorrect={correctAttendance}
-                                    onOpen={dismissVisitNotice}
-                                    onMarkPaid={markPaid}
-                                    onRequestPayment={(request) => {
-                                      setSaveError(null);
-                                      setPendingPayment(request);
-                                    }}
+                                    {...actions}
                                     onViewParticipant={onViewParticipant}
                                   />
                                 ))
@@ -520,10 +354,7 @@ function GroupAttendanceContent({
                                 <AttendanceCell
                                   row={row}
                                   column={column}
-                                  busy={saving}
-                                  onRecord={recordAttendance}
-                                  onRequestDate={requestVisitDate}
-                                  onCorrect={correctAttendance}
+                                  {...actions}
                                   onViewParticipant={onViewParticipant}
                                   onEnroll={canAdd ? onEnroll : undefined}
                                 />
@@ -611,127 +442,7 @@ function GroupAttendanceContent({
           </>
         )}
       </Stack>
-      <Modal
-        opened={Boolean(pendingVisitDate)}
-        onClose={() => !saving && setPendingVisitDate(null)}
-        title={pendingVisitDate?.kind === 'extra' ? 'Papildomas apsilankymas' : 'Atvyko kitu laiku'}
-        closeOnClickOutside={!saving}
-        closeOnEscape={!saving}
-        withCloseButton={!saving}
-      >
-        {pendingVisitDate && (
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (visitDate) void pendingVisitDate.onSave(visitDate);
-            }}
-          >
-            <Stack>
-              <Text>
-                {pendingVisitDate.name} · {pendingVisitDate.cellDate}
-              </Text>
-              <TextInput
-                label="Apsilankymo data"
-                description="Pasirinkite dieną, kurią dalyvis atvyko."
-                type="date"
-                required
-                data-autofocus
-                min={pendingVisitDate.period?.validFrom}
-                max={
-                  pendingVisitDate.period && pendingVisitDate.period.validUntil < today
-                    ? pendingVisitDate.period.validUntil
-                    : today
-                }
-                value={visitDate}
-                onChange={(event) => setVisitDate(event.currentTarget.value)}
-                disabled={saving}
-              />
-              {pendingVisitDate.kind === 'extra' && (
-                <Text size="sm" c="dimmed">
-                  {pendingVisitDate.period
-                    ? 'Abonemento likutis sumažės vienu apsilankymu. Jei liko suplanuotų užsiėmimų, paskutinė rezervacija bus atlaisvinta.'
-                    : 'Apsilankymas bus pridėtas be abonemento. Apmokėjimą galėsite pažymėti atskirai.'}
-                </Text>
-              )}
-              {saveError && <Alert color="red">{saveError}</Alert>}
-              <Group justify="flex-end">
-                <Button
-                  variant="default"
-                  disabled={saving}
-                  onClick={() => setPendingVisitDate(null)}
-                >
-                  Atšaukti
-                </Button>
-                <Button type="submit" disabled={!visitDate} loading={saving}>
-                  Išsaugoti
-                </Button>
-              </Group>
-            </Stack>
-          </form>
-        )}
-      </Modal>
-      <Modal
-        opened={Boolean(pendingPayment)}
-        onClose={() => !saving && setPendingPayment(null)}
-        title="Vienkartinis apsilankymas"
-        closeOnClickOutside={!saving}
-        closeOnEscape={!saving}
-        withCloseButton={!saving}
-      >
-        <Stack>
-          <Text fw={500}>
-            {pendingPayment?.name} · {pendingPayment?.visit}
-          </Text>
-          <Text size="sm">
-            Patvirtinkite, kad už šį apsilankymą jau sumokėta. Pinigai nebus nuskaičiuoti, o
-            abonemento likutis nesikeis. Patvirtinus šios žymos pašalinti negalėsite.
-          </Text>
-          {saveError && <Alert color="red">{saveError}</Alert>}
-          <Group justify="flex-end">
-            <Button variant="default" disabled={saving} onClick={() => setPendingPayment(null)}>
-              Grįžti
-            </Button>
-            <Button
-              color="green"
-              loading={saving}
-              onClick={() => pendingPayment && void recordAttendance(pendingPayment.change)}
-            >
-              Patvirtinti apmokėjimą
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
-      <Modal
-        opened={Boolean(pendingRemoval)}
-        onClose={() => !saving && setPendingRemoval(null)}
-        title="Pašalinti apsilankymą?"
-        closeOnClickOutside={!saving}
-        closeOnEscape={!saving}
-        withCloseButton={!saving}
-      >
-        <Stack>
-          <Text>
-            {pendingRemoval?.name} · {pendingRemoval?.change.date}
-          </Text>
-          <Text size="sm">
-            Apsilankymas bus pašalintas iš lankymo lentelės ir vieta atlaisvinta. Abonemento likutis
-            nesikeis. Veiksmas bus išsaugotas istorijoje.
-          </Text>
-          {saveError && <Alert color="red">{saveError}</Alert>}
-          <Group justify="flex-end">
-            <Button variant="default" disabled={saving} onClick={() => setPendingRemoval(null)}>
-              Grįžti
-            </Button>
-            <Button
-              color="red"
-              loading={saving}
-              onClick={() => pendingRemoval && void recordAttendance(pendingRemoval.change)}
-            >
-              Pašalinti apsilankymą
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
+      {dialogs}
       <Modal
         opened={Boolean(pendingMember)}
         onClose={() => !saving && setPendingMember(null)}
@@ -789,7 +500,7 @@ function GroupAttendanceContent({
       </Modal>
       <Modal
         opened={Boolean(selectedParticipant)}
-        onClose={() => setSelectedParticipant(null)}
+        onClose={() => setSelectedKey(null)}
         title={selectedParticipant?.name}
         size="lg"
       >
@@ -798,6 +509,10 @@ function GroupAttendanceContent({
             <ParticipantPeriodTimeline
               site={site}
               subscriptions={selectedParticipant.subscriptions}
+              onViewParticipant={async (id) => {
+                setSelectedKey(null);
+                await onViewParticipant(id);
+              }}
             />
           )}
           {selectableParticipantSubscriptions(selectedParticipant?.subscriptions ?? []).map(
@@ -809,7 +524,7 @@ function GroupAttendanceContent({
                 py="sm"
                 styles={{ label: { whiteSpace: 'normal' } }}
                 onClick={() => {
-                  setSelectedParticipant(null);
+                  setSelectedKey(null);
                   void onViewParticipant(subscription.id);
                 }}
               >

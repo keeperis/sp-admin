@@ -160,6 +160,7 @@ const ADMIN_VALUE_LABELS: Record<string, string> = {
   update_attendance_date: 'Lankymo datos keitimas',
   mark_paid: 'Abonemento apmokėjimas',
   remove_reservation: 'Apsilankymo pašalinimas',
+  move_reservation: 'Apsilankymo perkėlimas',
 };
 
 const WEEKDAY_LABELS = [
@@ -397,6 +398,18 @@ export default function RecurringAdminPage() {
     } finally {
       setIsLoadingDetails(false);
     }
+  };
+
+  // Refresh payment, balance and audit without closing the modal or resetting
+  // any unsaved inputs in its other sections. Ignore a late response after closing.
+  const refreshCalendarDetails = async () => {
+    if (!selectedSubscriptionId) return;
+    const updated = await fetcher(`/api/admin/recurring/subscriptions/${selectedSubscriptionId}`);
+    if (updated?.subscription?.id !== selectedSubscriptionId)
+      throw new Error('Nepavyko gauti abonemento.');
+    setSelectedSubscription((current: any) =>
+      current?.subscription?.id === selectedSubscriptionId ? updated : current,
+    );
   };
 
   const saveContactDetails = async (values: ContactDetails) => {
@@ -1503,6 +1516,8 @@ export default function RecurringAdminPage() {
           {!isLoadingDetails && selectedSubscription?.subscription && (
             <ParticipantTimeline
               key={selectedSubscriptionId}
+              site={selectedSubscriptionSite}
+              onRefresh={refreshCalendarDetails}
               subscriptions={[selectedSubscription.subscription]}
               reservations={selectedReservations}
               loading={isLoadingSelectedReservations}
