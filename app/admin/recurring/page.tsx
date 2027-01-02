@@ -1502,6 +1502,8 @@ export default function RecurringAdminPage() {
         >
           {!isLoadingDetails && selectedSubscription?.subscription && (
             <ParticipantTimeline
+              key={selectedSubscriptionId}
+              subscriptions={[selectedSubscription.subscription]}
               reservations={selectedReservations}
               loading={isLoadingSelectedReservations}
               error={selectedReservationsError}

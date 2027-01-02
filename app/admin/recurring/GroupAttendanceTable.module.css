@@ -466,3 +466,66 @@
     gap: 5px 8px;
   }
 }
+
+.calendar {
+  max-height: 48dvh;
+  overscroll-behavior-x: contain;
+}
+
+.calendar .table .participant {
+  min-width: 154px;
+  max-width: 154px;
+  width: 154px;
+  padding: 6px 9px;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+.slotTime {
+  display: block;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.calendar .mark {
+  min-height: 54px;
+  padding: 2px 0;
+  display: block;
+}
+
+.calendar .mark[aria-pressed="true"] {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -3px;
+}
+
+.visitDetail {
+  padding: 8px 10px;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  background: var(--mantine-color-default);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 48em) {
+  .calendar .table .participant {
+    min-width: 102px;
+    max-width: 102px;
+    width: 102px;
+    padding: 5px;
+  }
+
+  .calendar .table th,
+  .calendar .table td {
+    min-width: 34px;
+    width: 34px;
+  }
+
+  .calendar .mark {
+    min-height: 44px;
+  }
+
+  .calendar .dateRow small {
+    font-size: 10px;
+  }
+}

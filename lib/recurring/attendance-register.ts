@@ -213,7 +213,10 @@ export function reservationMark(
 // A period is a subscription identity, not a fixed number of columns. Include
 // its makeup visits and interior gaps, but never absorb another pass or an
 // uncovered attendance mark. Overlapping imported periods stay unmerged.
-export function registerPeriodFrames(row: RegisterRow, columns: RegisterColumn[]) {
+export function registerPeriodFrames(
+  row: Pick<RegisterRow, 'subscriptions' | 'cells'>,
+  columns: RegisterColumn[],
+) {
   const paidSubscriptions = new Set(
     row.subscriptions.filter((item) => item.paymentStatus === 'paid').map((item) => item.id),
   );
